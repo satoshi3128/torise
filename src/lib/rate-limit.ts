@@ -60,14 +60,17 @@ export async function checkRateLimit(ip: string): Promise<RateLimitResult> {
   }
 
   // 2 段目: 厳密（Durable Object）
-  if (b.CHAT_LIMITER) {
-    try {
-      return await b.CHAT_LIMITER.get(b.CHAT_LIMITER.idFromName("chat")).check(ip, LIMIT_RULES);
-    } catch (e) {
-      console.error("[rate-limit] Durable Object unavailable, falling back to approximate limit", e);
-    }
+  if (!b.CHAT_LIMITER) {
+    // 設定漏れ（wrangler.jsonc の env に durable_objects が無いなど）。黙って通さず、ログに残す
+    console.error("[rate-limit] CHAT_LIMITER binding is missing; only the approximate limit is applied");
+    return { ok: true };
   }
-  return { ok: true };
+  try {
+    return await b.CHAT_LIMITER.get(b.CHAT_LIMITER.idFromName("chat")).check(ip, LIMIT_RULES);
+  } catch (e) {
+    console.error("[rate-limit] Durable Object unavailable, falling back to approximate limit", e);
+    return { ok: true };
+  }
 }
 
 export function clientIp(req: Request): string {

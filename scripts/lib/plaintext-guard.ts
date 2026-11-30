@@ -36,8 +36,19 @@ function scanEnvFiles(): Finding[] {
   return findings;
 }
 
-type WranglerEnvBlock = { vars?: Record<string, unknown>; secrets?: { required?: string[] } };
+type WranglerEnvBlock = { vars?: Record<string, unknown>; secrets?: { required?: string[] } } & Record<string, unknown>;
 type WranglerConfig = WranglerEnvBlock & { env?: Record<string, WranglerEnvBlock> };
+
+/**
+ * env に引き継がれないバインディング設定。トップレベルにあって env に無いと、その env の Worker では黙って使えなくなる
+ * （実際に durable_objects の書き漏れで、本番だけ厳密な回数制限が効いていなかった）。
+ */
+const NON_INHERITED_BINDINGS = ["durable_objects", "ratelimits"] as const;
+
+function bindingNames(value: unknown): string[] {
+  const list = Array.isArray(value) ? value : ((value as { bindings?: unknown[] } | undefined)?.bindings ?? []);
+  return list.map((b) => (b as { name?: string; binding?: string }).name ?? (b as { binding?: string }).binding ?? "?");
+}
 
 function scanWrangler(): Finding[] {
   const file = path.join(ROOT, "wrangler.jsonc");
@@ -59,6 +70,20 @@ function scanWrangler(): Finding[] {
         file: `wrangler.jsonc [${name}].secrets.required`,
         message: `宣言されていません: ${undeclared.join(", ")}`,
       });
+    }
+  }
+  // 引き継がれないバインディングが、トップレベルと同じ名前で各 env にもあるか
+  for (const [name, block] of Object.entries(config.env ?? {})) {
+    for (const key of NON_INHERITED_BINDINGS) {
+      const expected = bindingNames(config[key]);
+      const actual = new Set(bindingNames(block[key]));
+      const missing = expected.filter((n) => !actual.has(n));
+      if (missing.length) {
+        findings.push({
+          file: `wrangler.jsonc [${name}].${key}`,
+          message: `env に引き継がれない設定です。この env にも書いてください: ${missing.join(", ")}`,
+        });
+      }
     }
   }
   return findings;
