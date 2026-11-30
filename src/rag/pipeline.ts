@@ -1,0 +1,149 @@
+/**
+ * askManual(): UI と CLI から呼ぶ唯一の入り口。
+ *   mode "standard": 検索 → LLM 生成を常に実行する（比較の基準）
+ *   mode "jev"     : 前段ゲート → 検索 → 後段ゲート → LLM 生成。ゲートの判定で不要なステップを飛ばす
+ * ゲートが失敗（タイムアウトや API エラー）したときは通常 RAG と同じ動きにフォールバックし、debug.fallbacks に記録する。
+ */
+import { RAG_CONFIG } from "@/config";
+import { createGate, type DecisionGate, type PostGateResult, type PreGateResult } from "./gates";
+import { generateAnswer, type GenerateResult } from "./generator";
+import { searchManual, type SearchResult } from "./retriever";
+import { NOT_FOUND_MESSAGE, OUT_OF_SCOPE_MESSAGE, SAFETY_MESSAGE } from "./templates";
+import type { ApplianceType, RetrievedChunk } from "./types";
+
+export type AskMode = "standard" | "jev";
+export type SkippedStep = "search" | "post_gate" | "llm";
+
+export type AskManualResponse = {
+  answer: string;
+  mode: AskMode;
+  citations: Array<{ chunkId: string; applianceType: ApplianceType; model: string; sourceSection: string }>;
+  metrics: {
+    jevPreMs: number | null;
+    searchMs: number | null;
+    jevPostMs: number | null;
+    llmMs: number | null;
+    totalMs: number;
+    skippedSteps: SkippedStep[];
+  };
+  debug: {
+    gate?: string;
+    preGate?: PreGateResult;
+    postGate?: PostGateResult;
+    retrievedCount: number;
+    /** LLM に渡したチャンク数と入力トークン数（コスト比較用） */
+    contextChunks: number;
+    llmInputTokens: number | null;
+    fallbacks: Array<{ stage: "pre_gate" | "post_gate"; error: string }>;
+  };
+};
+
+export type PipelineDeps = {
+  gate: DecisionGate;
+  search: (question: string, topK: number) => Promise<SearchResult>;
+  generate: (question: string, chunks: RetrievedChunk[]) => Promise<GenerateResult>;
+};
+
+let defaultDeps: PipelineDeps | undefined;
+function getDefaultDeps(): PipelineDeps {
+  defaultDeps ??= { gate: createGate(), search: searchManual, generate: generateAnswer };
+  return defaultDeps;
+}
+
+const toCitation = (c: RetrievedChunk) => ({
+  chunkId: c.id,
+  applianceType: c.applianceType,
+  model: c.model,
+  sourceSection: c.sourceSection,
+});
+
+function errorMessage(e: unknown): string {
+  return e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+}
+
+export async function askManual(
+  question: string,
+  options: { mode: AskMode },
+  deps: Partial<PipelineDeps> = {},
+): Promise<AskManualResponse> {
+  // テストでは 3 つとも差し替える。足りない分だけ既定の実装（DB / Gemini / GATE_IMPL のゲート）を使う
+  const d: PipelineDeps =
+    deps.gate && deps.search && deps.generate ? (deps as PipelineDeps) : { ...getDefaultDeps(), ...deps };
+  const started = performance.now();
+  const total = () => Math.round(performance.now() - started);
+
+  const metrics: AskManualResponse["metrics"] = {
+    jevPreMs: null,
+    searchMs: null,
+    jevPostMs: null,
+    llmMs: null,
+    totalMs: 0,
+    skippedSteps: [],
+  };
+  const debug: AskManualResponse["debug"] = {
+    retrievedCount: 0,
+    contextChunks: 0,
+    llmInputTokens: null,
+    fallbacks: [],
+  };
+  const useGate = options.mode === "jev";
+  if (useGate) debug.gate = d.gate.name;
+
+  const finish = (answer: string, citations: AskManualResponse["citations"]): AskManualResponse => {
+    metrics.totalMs = total();
+    return { answer, mode: options.mode, citations, metrics, debug };
+  };
+
+  // 1. 前段ゲート
+  if (useGate) {
+    const t = performance.now();
+    try {
+      const pre = await d.gate.evaluatePreGate(question);
+      debug.preGate = pre;
+      metrics.jevPreMs = pre.latencyMs;
+      if (pre.decision !== "in_scope") {
+        metrics.skippedSteps = ["search", "post_gate", "llm"];
+        return finish(pre.decision === "safety_emergency" ? SAFETY_MESSAGE : OUT_OF_SCOPE_MESSAGE, []);
+      }
+    } catch (e) {
+      metrics.jevPreMs = Math.round(performance.now() - t);
+      debug.fallbacks.push({ stage: "pre_gate", error: errorMessage(e) });
+      console.warn(`[askManual] pre_gate failed, falling back to in_scope: ${errorMessage(e)}`);
+    }
+  }
+
+  // 2. ベクトル検索
+  const search = await d.search(question, RAG_CONFIG.topK);
+  metrics.searchMs = search.searchMs;
+  debug.retrievedCount = search.chunks.length;
+
+  // 3. 後段ゲート
+  let context = search.chunks;
+  if (useGate) {
+    const t = performance.now();
+    try {
+      const post = await d.gate.evaluatePostGate(question, search.chunks);
+      debug.postGate = post;
+      metrics.jevPostMs = post.latencyMs;
+      if (!post.sufficient) {
+        metrics.skippedSteps = ["llm"];
+        return finish(NOT_FOUND_MESSAGE, []);
+      }
+      const selected = new Set(post.selectedChunkIds);
+      context = search.chunks.filter((c) => selected.has(c.id));
+    } catch (e) {
+      metrics.jevPostMs = Math.round(performance.now() - t);
+      context = search.chunks.slice(0, RAG_CONFIG.maxContextChunks);
+      debug.fallbacks.push({ stage: "post_gate", error: errorMessage(e) });
+      console.warn(`[askManual] post_gate failed, using top ${context.length} chunks: ${errorMessage(e)}`);
+    }
+  }
+
+  // 4. 回答生成 + 出典
+  const gen = await d.generate(question, context);
+  metrics.llmMs = gen.llmMs;
+  debug.contextChunks = context.length;
+  debug.llmInputTokens = gen.inputTokens;
+  const citations = gen.answer.includes(NOT_FOUND_MESSAGE) ? [] : context.map(toCitation);
+  return finish(gen.answer, citations);
+}

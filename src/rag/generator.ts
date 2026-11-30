@@ -1,0 +1,35 @@
+import { generateText } from "ai";
+import { getChatModel } from "./llm";
+import { NOT_FOUND_MESSAGE } from "./templates";
+import type { RetrievedChunk } from "./types";
+
+const SYSTEM_PROMPT = `あなたは家電メーカー Sample Electronics のサポート担当です。
+ユーザーの質問に、<manual> タグ内の取扱説明書の抜粋「だけ」を根拠に、日本語で簡潔に答えてください。
+- 抜粋に書かれていないことは推測で補わないでください。
+- 抜粋に答えが無い場合は、次の文だけを返してください: ${NOT_FOUND_MESSAGE}
+- 手順は番号付きの箇条書きにしてください。
+- 安全に関わる注意書きがあれば省略しないでください。`;
+
+export type GenerateResult = { answer: string; llmMs: number; inputTokens: number | null; outputTokens: number | null };
+
+export function buildContext(chunks: RetrievedChunk[]): string {
+  return chunks
+    .map((c) => `<manual model="${c.model}" section="${c.sourceSection}">\n${c.content}\n</manual>`)
+    .join("\n");
+}
+
+export async function generateAnswer(question: string, chunks: RetrievedChunk[]): Promise<GenerateResult> {
+  const t = performance.now();
+  const { text, usage } = await generateText({
+    model: getChatModel(),
+    system: SYSTEM_PROMPT,
+    prompt: `${buildContext(chunks)}\n\n質問: ${question}`,
+    temperature: 0,
+  });
+  return {
+    answer: text.trim(),
+    llmMs: Math.round(performance.now() - t),
+    inputTokens: usage.inputTokens ?? null,
+    outputTokens: usage.outputTokens ?? null,
+  };
+}
