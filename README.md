@@ -50,7 +50,7 @@ flowchart LR
 | LLM / Embedding | Vercel AI SDK + Google Gemini API 無料枠（`gemini-3.5-flash-lite` / `gemini-embedding-2` を 1536 次元で使用） |
 | 判断ゲート | Jev（`@typesafe-ai/sdk`）／ Mock 実装 |
 | DB | PostgreSQL 17 + pgvector（HNSW）／ Drizzle ORM — ローカル: `supabase/postgres` を **WSL containers (wslc)** で起動 / 本番: Supabase の個人開発用プロジェクトを複数アプリで共有し、`torise` スキーマと専用ユーザー（マイグレーション用の所有者と、実行時用の読み取り専用ユーザー）で分離 |
-| ホスティング | Cloudflare Workers（`@opennextjs/cloudflare`）、Rate Limiting バインディング、Hyperdrive（任意） |
+| ホスティング | Cloudflare Workers（`@opennextjs/cloudflare`）、Rate Limiting バインディング、Hyperdrive（Supabase との TLS・接続プール・クエリキャッシュ） |
 | シークレット | ローカル: OS キーチェーン / 本番: Cloudflare Secret。**平文の `.env` は使わない**（[docs/secrets.md](docs/secrets.md)） |
 | テスト・CI/CD | Vitest（ゲートとパイプラインの分岐・フォールバック）、評価 CLI、GitHub Actions（CI）、Cloudflare Workers Builds（`main` への push でデプロイ） |
 
