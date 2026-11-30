@@ -64,6 +64,7 @@ pnpm secrets cf-put DATABASE_URL --env production                       # torise
 
    - `wrangler hyperdrive create --connection-string=...` でも作れるが、パスワードがシェル履歴に残るのでダッシュボードを推奨する。
 2. 作成した Hyperdrive の ID（URL の `/hyperdrive/<ID>/` の部分）を、`wrangler.jsonc` の `env.production.hyperdrive` に設定する。ID はシークレットではない。
+   - あわせて `localConnectionString` にローカル開発用 DB の接続先を書いておく。OpenNext の deploy は、デプロイ前に `getPlatformProxy` でバインディングをローカル再現するため、これが無いと Workers Builds のデプロイが失敗する（`When developing locally, you should use a local Postgres connection string to emulate Hyperdrive`）。
 3. アプリ側の変更は不要。`src/db/client.ts` の `withDb()` は `HYPERDRIVE` バインディングがあればそれを使う（Cloudflare Secret の `DATABASE_URL` は、Hyperdrive が無い場合の予備として残る）。
 
 ## 4. デプロイ（GitHub 連携：Workers Builds）
