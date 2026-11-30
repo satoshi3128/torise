@@ -9,7 +9,24 @@ TypeSafe AI の意思決定モデル **Jev** を RAG の前段・後段に「判
 - LLM（Gemini 無料枠）メモ: [docs/llm-notes.md](docs/llm-notes.md)
 - シークレット管理（OS キーチェーン × Cloudflare）: [docs/secrets.md](docs/secrets.md)
 
-> 🚧 開発中（Phase 2: コアパイプライン・評価 CLI まで完了）
+> 🚧 開発中（Phase 3: API・UI まで完了。残りは Phase 4 のデプロイと仕上げ）
+
+## 評価結果（通常 RAG vs Jev 強化 RAG）
+
+4 カテゴリ × 5 問 = 20 問、`pnpm eval --gate jev`（Jev `jev-1.14.0` / Gemini `gemini-3.5-flash-lite`）。詳細は [docs/eval-result-jev.md](docs/eval-result-jev.md)。
+
+| | 通常 RAG | Jev 強化 RAG |
+| :--- | ---: | ---: |
+| ゲート判定の正解 | — | **20 / 20** |
+| LLM 呼び出し | 20 | **5**（−75%） |
+| LLM 入力トークン | 16,767 | **1,813**（−89%） |
+| 平均レイテンシ（全体） | 1,149ms | **669ms** |
+| 対象外・危険症状（平均） | 約 1,100ms | **約 160ms**（検索・LLM を飛ばす） |
+| 記載なし（平均） | 1,052ms | **767ms**（LLM を飛ばし、定型文で「記載なし」と返す） |
+| 対象内（平均） | 1,283ms | 1,586ms（ゲート 2 回分の約 340ms が加わる） |
+
+- 対象内の質問では、ゲートを 2 回通るぶん遅くなります。その代わり、LLM に渡すチャンクを 5 件から関連する 1〜2 件に絞るので、入力トークンは約 6 割減ります。
+- 参考：Mock ゲート（キーワードと類似度で判定）は 19/20 でした。「保証期間」のような、取説に書かれていない質問を見抜けません（[docs/eval-result-mock.md](docs/eval-result-mock.md)）。
 
 ## 技術スタック
 

@@ -47,6 +47,12 @@ export const EMBEDDING_CONFIG = {
 export const PUBLIC_DEMO_CONFIG = {
   /** 質問の最大文字数 */
   maxQuestionChars: 300,
-  /** IP ごとの上限回数（1 分あたり）。Cloudflare の Rate Limiting バインディングで実装する */
-  rateLimitPerMinute: 10,
+  /**
+   * 1 分あたりの上限回数。Cloudflare 上では wrangler.jsonc の ratelimits バインディングで制限し（値はそちらと揃える）、
+   * next dev ではメモリ上の簡易な実装で代用する。
+   * 比較モードは 1 回の操作で 2 リクエストになる。
+   */
+  rateLimitPerIpPerMinute: 10,
+  /** 全利用者の合計。Gemini 無料枠の 15 RPM（プロジェクト単位）を超えないようにする */
+  rateLimitGlobalPerMinute: 15,
 } as const;
