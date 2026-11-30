@@ -14,6 +14,7 @@
 import { spawnSync } from "node:child_process";
 import { SECRET_KEYS, type SecretKey } from "../src/env";
 import { findPlaintextSecrets } from "./lib/plaintext-guard";
+import { validateSecret } from "./lib/validate-secret";
 
 // キーチェーン（ネイティブモジュール）は使うコマンドのときだけ読み込む（CI の `secrets check` では不要）
 const keychain = () => import("./lib/keychain");
@@ -51,6 +52,8 @@ function readHidden(prompt: string): Promise<string> {
     stdin.resume();
     stdin.setEncoding("utf8");
     let value = "";
+    // エスケープシーケンス（貼り付け時の ESC[200~ … ESC[201~ や矢印キーなど）は値に含めない
+    let esc: "none" | "start" | "csi" = "none";
     const done = (err?: Error) => {
       stdin.setRawMode(false);
       stdin.pause();
@@ -61,6 +64,18 @@ function readHidden(prompt: string): Promise<string> {
     };
     const onData = (chunk: string) => {
       for (const ch of chunk) {
+        if (esc === "start") {
+          esc = ch === "[" || ch === "O" ? "csi" : "none";
+          continue;
+        }
+        if (esc === "csi") {
+          if (ch >= "@" && ch <= "~") esc = "none"; // CSI の終端文字
+          continue;
+        }
+        if (ch === "\u001b") {
+          esc = "start";
+          continue;
+        }
         if (ch === "\r" || ch === "\n") return done();
         if (ch === "\u0003") return done(new Error("cancelled"));
         if (ch === "\u0008" || ch === "\u007f") value = value.slice(0, -1);
@@ -80,6 +95,8 @@ async function main() {
       const key = requireKey(rest[0]);
       const value = (await readHidden(`${key} (${profile}): `)).trim();
       if (!value) throw new Error("空の値は登録できません");
+      const problem = validateSecret(key, value);
+      if (problem) throw new Error(`保存しませんでした: ${problem}`);
       (await keychain()).setSecret(profile, key, value);
       console.log(`saved ${key} → OS keychain (torise:${profile})`);
       break;
