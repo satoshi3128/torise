@@ -1,0 +1,52 @@
+/**
+ * パイプラインのチューニング用パラメータ。
+ * しきい値や topK はここに集約し、eval の結果を見ながら調整する。
+ */
+export const RAG_CONFIG = {
+  /** ベクトル検索で取得するチャンク数 */
+  topK: 5,
+  /** 後段ゲートで LLM に渡すチャンクの上限 */
+  maxContextChunks: 3,
+} as const;
+
+export const GATE_CONFIG = {
+  /** Jev API 呼び出しのタイムアウト（超えたらフォールバック）。ゲートは速さが目的なのでリトライしない */
+  timeoutMs: 1500,
+  pre: {
+    /** out_of_scope の確率がこれ未満なら in_scope として扱い、検索へ進める（対象内の質問を取りこぼさないため） */
+    outOfScopeMinProbability: 0.7,
+    /** safety_emergency の確率がこれ以上なら、最上位の判定でなくても安全案内を優先する（取りこぼしの方が危険） */
+    safetyMinProbability: 0.4,
+  },
+  post: {
+    /** Jev 後段: チャンクごとの noul（答えが書かれている確率）がこれ以上なら採用する（公式推奨の yes 側しきい値） */
+    selectMinNoul: 0.7,
+  },
+  mock: {
+    /** モック後段: 最上位チャンクの類似度がこれ未満なら根拠不足 */
+    minTopSimilarity: 0.65,
+    /** モック後段: 採用するチャンクの類似度の下限（最上位との差でも足切りする） */
+    minChunkSimilarity: 0.6,
+    maxGapFromTop: 0.08,
+  },
+} as const;
+
+/**
+ * gemini-embedding-2 は task_type を受け付けないため、入力文の先頭に用途を表す接頭辞を付ける
+ * （公式ドキュメントの形式。質問側と文書側で書式が違う）。
+ */
+export const EMBEDDING_CONFIG = {
+  queryPrefix: (q: string) => `task: search result | query: ${q}`,
+  documentPrefix: (title: string, text: string) => `title: ${title || "none"} | text: ${text}`,
+} as const;
+
+/**
+ * 公開デモの悪用対策（無料枠の上限（RPM/RPD）を使い切られないようにする）。
+ * /api/chat で使う（Phase 3）。
+ */
+export const PUBLIC_DEMO_CONFIG = {
+  /** 質問の最大文字数 */
+  maxQuestionChars: 300,
+  /** IP ごとの上限回数（1 分あたり）。Cloudflare の Rate Limiting バインディングで実装する */
+  rateLimitPerMinute: 10,
+} as const;

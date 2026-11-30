@@ -1,0 +1,51 @@
+// Cloudflare Workers の設定（Next.js は OpenNext で Workers 上に載せる）
+// ガイドの原則: vars には公開してよい設定値だけを置く。API キーや接続文字列は Secret で管理する
+//   登録: pnpm secrets cf-put <KEY> --env <staging|production>
+//   検査: pnpm secrets check（vars へのシークレット混入と secrets.required の宣言漏れを検出）
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "torise",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "observability": { "enabled": true },
+
+  // ---- トップレベル = ローカルプレビュー（pnpm preview）----
+  // secrets.required を宣言すると、wrangler dev は .dev.vars ではなく process.env（= with-secrets がキーチェーンから注入した値）から読み込む
+  "vars": {
+    "LLM_MODEL": "gemini-3.5-flash-lite",
+    "EMBEDDING_MODEL": "gemini-embedding-2",
+    "EMBEDDING_DIM": "1536",
+    "GATE_IMPL": "mock",
+    "JEV_MODEL": "jev-preview"
+  },
+  "secrets": { "required": ["DATABASE_URL", "GOOGLE_GENERATIVE_AI_API_KEY", "TYPESAFE_API_KEY"] },
+
+  // vars と secrets.required は env 間で継承されないので、env ごとに書く
+  "env": {
+    "staging": {
+      "name": "torise-staging",
+      "vars": {
+        "LLM_MODEL": "gemini-3.5-flash-lite",
+        "EMBEDDING_MODEL": "gemini-embedding-2",
+        "EMBEDDING_DIM": "1536",
+        "GATE_IMPL": "jev",
+        "JEV_MODEL": "jev-preview"
+      },
+      "secrets": { "required": ["DATABASE_URL", "GOOGLE_GENERATIVE_AI_API_KEY", "TYPESAFE_API_KEY"] }
+    },
+    "production": {
+      "name": "torise-production",
+      "vars": {
+        "LLM_MODEL": "gemini-3.5-flash-lite",
+        "EMBEDDING_MODEL": "gemini-embedding-2",
+        "EMBEDDING_DIM": "1536",
+        "GATE_IMPL": "jev",
+        // しきい値をチューニングしたら固定版にする（docs/jev-notes.md）
+        "JEV_MODEL": "jev-1.14.0"
+      },
+      "secrets": { "required": ["DATABASE_URL", "GOOGLE_GENERATIVE_AI_API_KEY", "TYPESAFE_API_KEY"] }
+    }
+  }
+}
