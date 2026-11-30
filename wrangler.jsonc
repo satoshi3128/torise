@@ -5,11 +5,16 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "torise",
-  "main": ".open-next/worker.js",
+  // OpenNext の生成物を再エクスポートし、回数制限用の Durable Object を追加したエントリー
+  "main": "worker.ts",
   "compatibility_date": "2026-11-20",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "observability": { "enabled": true },
+
+  // 厳密な回数制限（src/worker/rate-limiter.ts）。durable_objects と migrations は各 env に引き継がれる
+  "durable_objects": { "bindings": [{ "name": "CHAT_LIMITER", "class_name": "ChatRateLimiter" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ChatRateLimiter"] }],
 
   // ---- トップレベル = ローカルプレビュー（pnpm preview）----
   // secrets.required を宣言すると、wrangler dev は .dev.vars ではなく process.env（= with-secrets がキーチェーンから注入した値）から読み込む
@@ -21,10 +26,11 @@
     "JEV_MODEL": "jev-preview"
   },
   "secrets": { "required": ["DATABASE_URL", "GOOGLE_GENERATIVE_AI_API_KEY", "TYPESAFE_API_KEY"] },
-  // 公開デモの回数制限（src/config.ts の PUBLIC_DEMO_CONFIG と値を揃える）。env 間で継承されない
+  // 回数制限の 1 段目（近似・データセンターごと）。大量アクセスを手前で止めるための粗い歯止めなので、
+  // 正確な上限（PUBLIC_DEMO_CONFIG、2 段目の Durable Object）の 2 倍にしている。env 間で継承されない
   "ratelimits": [
-    { "name": "RATE_LIMIT_IP", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
-    { "name": "RATE_LIMIT_GLOBAL", "namespace_id": "1002", "simple": { "limit": 15, "period": 60 } }
+    { "name": "RATE_LIMIT_IP", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
+    { "name": "RATE_LIMIT_GLOBAL", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } }
   ],
 
   // vars と secrets.required は env 間で継承されないので、env ごとに書く
@@ -40,8 +46,8 @@
       },
       "secrets": { "required": ["DATABASE_URL", "GOOGLE_GENERATIVE_AI_API_KEY", "TYPESAFE_API_KEY"] },
       "ratelimits": [
-        { "name": "RATE_LIMIT_IP", "namespace_id": "2001", "simple": { "limit": 10, "period": 60 } },
-        { "name": "RATE_LIMIT_GLOBAL", "namespace_id": "2002", "simple": { "limit": 15, "period": 60 } }
+        { "name": "RATE_LIMIT_IP", "namespace_id": "2001", "simple": { "limit": 20, "period": 60 } },
+        { "name": "RATE_LIMIT_GLOBAL", "namespace_id": "2002", "simple": { "limit": 30, "period": 60 } }
       ]
     },
     "production": {
@@ -68,8 +74,8 @@
       ],
       "secrets": { "required": ["DATABASE_URL", "GOOGLE_GENERATIVE_AI_API_KEY", "TYPESAFE_API_KEY"] },
       "ratelimits": [
-        { "name": "RATE_LIMIT_IP", "namespace_id": "3001", "simple": { "limit": 10, "period": 60 } },
-        { "name": "RATE_LIMIT_GLOBAL", "namespace_id": "3002", "simple": { "limit": 15, "period": 60 } }
+        { "name": "RATE_LIMIT_IP", "namespace_id": "3001", "simple": { "limit": 20, "period": 60 } },
+        { "name": "RATE_LIMIT_GLOBAL", "namespace_id": "3002", "simple": { "limit": 30, "period": 60 } }
       ]
     }
   }

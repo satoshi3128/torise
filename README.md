@@ -4,6 +4,8 @@
 TypeSafe AI の意思決定モデル **Jev** を RAG の前段・後段に「判断ゲート」として置き、**すべての質問を LLM に送らない**ことで、**高速化・低コスト化・ハルシネーション抑制**を狙います。
 同じ質問を通常の RAG と並べて実行し、ステップごとの処理時間とスキップされたステップを画面上で比べられます。
 
+**デモ**：https://torise-production.satoshi-sync-biz.workers.dev
+
 ![比較モードの画面：記載なしの質問で、Jev 強化 RAG は LLM 生成をスキップしている](docs/images/demo.jpg)
 
 ## 仕組み
@@ -89,9 +91,13 @@ pnpm dev                                       # キーチェーンの値を環�
 Supabase（本番 DB）と Cloudflare Workers へのデプロイ手順は [docs/deploy.md](docs/deploy.md) を参照してください。`main` への push で、Cloudflare Workers Builds が自動でビルドしてデプロイします。
 
 ## 公開デモとしての配慮
-- 質問は 300 文字まで。回数制限は IP ごとに 1 分 10 回、全体で 1 分 15 回（Gemini 無料枠の 15 RPM に合わせた値）。
-- Gemini の無料枠では入力がサービス改善に使われるため、画面に「個人情報や機密情報は入力しないでください」と表示しています。
-- 取説の内容はすべて架空です。
+- **回数制限（2 段構え）**：IP ごとに 1 分 10 回、全体で 1 分 15 回（Gemini 無料枠の 15 RPM に合わせた値）。
+  1. Workers の Rate Limiting バインディング：データセンターごとの近似カウントで、大量アクセスを手前で止める粗い歯止め（上限は 2 倍）。
+  2. Durable Object（`ChatRateLimiter`）：全リクエストを 1 つのオブジェクトで、スライディングウィンドウ方式により厳密に数える。IP アドレスはそのまま保存せず、オブジェクト内で生成したソルトでハッシュ化し、古い記録は Alarm で削除する。
+  - 1 段目だけでは、本番で 1 分 10 回の設定に対して 25 回連続で通ってしまった（データセンターごと・近似で数える仕様のため）。そこで 2 段目を加えた。
+- 質問は 300 文字まで。Gemini が上限エラー（429）を返したときは、日本語のメッセージで待つよう案内する。
+- Gemini の無料枠では入力がサービス改善に使われるため、画面に「個人情報や機密情報は入力しないでください」と表示している。
+- 本番の DB 接続は、読み取り専用のユーザー（`torise_app`）で Hyperdrive 経由。取説の内容はすべて架空。
 
 ## ドキュメント
 | | |
@@ -101,6 +107,7 @@ Supabase（本番 DB）と Cloudflare Workers へのデプロイ手順は [docs/
 | [docs/llm-notes.md](docs/llm-notes.md) | Gemini 無料枠のモデル選定と注意点 |
 | [docs/secrets.md](docs/secrets.md) | シークレット管理（OS キーチェーン × Cloudflare）と、Windows で OpenNext を動かすための設定 |
 | [docs/deploy.md](docs/deploy.md) | 本番デプロイ手順 |
+| [docs/devlog.md](docs/devlog.md) | 開発ログ（企画から公開までの判断と試行錯誤） |
 
 ## ディレクトリ構成
 ```text
@@ -111,9 +118,11 @@ src/
 ├── env.ts               # 環境変数の型定義と SECRET_KEYS
 ├── data/                # 架空の取説 JSON（3 機種 38 チャンク）、評価用の質問
 ├── db/                  # Drizzle スキーマ、接続（Node / Workers）、シード
-├── lib/rate-limit.ts    # 回数制限（Cloudflare バインディング / メモリ）
+├── lib/                 # 回数制限（rate-limit.ts：2 段構えの判定、rate-window.ts：スライディングウィンドウ）
+├── worker/              # Durable Object（厳密な回数制限）
 ├── rag/                 # pipeline（askManual）・gates（Jev / Mock）・retriever・generator
 └── scripts/             # eval・search・疎通確認
+worker.ts                # Workers のエントリー（OpenNext の生成物 + Durable Object）
 scripts/                 # with-secrets（キーチェーン → 環境変数）、secrets CLI、ローカル DB 管理
 supabase/setup-torise.sql # 共有 Supabase プロジェクトに torise のスキーマとユーザーを作る SQL
 drizzle/                 # マイグレーション（torise スキーマ）

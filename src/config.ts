@@ -48,8 +48,8 @@ export const PUBLIC_DEMO_CONFIG = {
   /** 質問の最大文字数 */
   maxQuestionChars: 300,
   /**
-   * 1 分あたりの上限回数。Cloudflare 上では wrangler.jsonc の ratelimits バインディングで制限し（値はそちらと揃える）、
-   * next dev ではメモリ上の簡易な実装で代用する。
+   * 1 分あたりの上限回数（スライディングウィンドウで厳密に数える）。Cloudflare 上では Durable Object（ChatRateLimiter）、
+   * next dev ではメモリ上で同じロジックを使う。wrangler.jsonc の ratelimits（近似の 1 段目）はこの 2 倍にしてある。
    * 比較モードは 1 回の操作で 2 リクエストになる。
    */
   rateLimitPerIpPerMinute: 10,
