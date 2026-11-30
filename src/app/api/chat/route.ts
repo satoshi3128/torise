@@ -35,11 +35,10 @@ function isUpstreamQuotaError(e: unknown): boolean {
 export async function POST(req: Request) {
   const limit = await checkRateLimit(clientIp(req));
   if (!limit.ok) {
+    const wait = `${limit.retryAfterSec} 秒ほど待ってからお試しください。`;
     const message =
-      limit.scope === "ip"
-        ? "短時間に多くの質問が送信されました。1 分ほど待ってからお試しください。"
-        : "現在デモへのアクセスが集中しています。1 分ほど待ってからお試しください。";
-    return errorResponse(429, "rate_limited", message, { "Retry-After": "60" });
+      limit.scope === "ip" ? `短時間に多くの質問が送信されました。${wait}` : `現在デモへのアクセスが集中しています。${wait}`;
+    return errorResponse(429, "rate_limited", message, { "Retry-After": String(limit.retryAfterSec) });
   }
 
   let body: z.infer<typeof BodySchema>;

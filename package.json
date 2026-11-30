@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "next typegen && tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit && tsc --noEmit -p tsconfig.worker.json",
     "test": "vitest run",
     "secrets": "tsx scripts/secrets.ts",
     "db:start": "pwsh -NoProfile -File scripts/db.ps1 start",
@@ -46,6 +46,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261129.1",
     "@napi-rs/keyring": "^2.1.2",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^22",
