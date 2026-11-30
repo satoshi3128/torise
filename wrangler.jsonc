@@ -54,9 +54,10 @@
         // しきい値をチューニングしたら固定版にする（docs/jev-notes.md）
         "JEV_MODEL": "jev-1.14.0"
       },
-      // Hyperdrive（任意・推奨）: Supabase への接続をエッジでプールし、レイテンシを下げる。
-      // ダッシュボードで作成した ID を設定してコメントを外す（docs/deploy.md）。無い場合は DATABASE_URL に直接つなぐ。
-      // "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<HYPERDRIVE_ID>" }],
+      // Hyperdrive（必須）: Workers の TCP ソケットは TLS の証明書を必ず検証するため、Supabase 独自の認証局の
+      // 証明書を拒否する（UnknownIssuer）。Supabase との TLS は Hyperdrive に任せ、Worker は Hyperdrive につなぐ。
+      // 接続先: torise_app（読み取り専用）/ Session pooler (5432)。docs/deploy.md
+      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "6472e8c0b2844375807731fb07ff216f" }],
       "secrets": { "required": ["DATABASE_URL", "GOOGLE_GENERATIVE_AI_API_KEY", "TYPESAFE_API_KEY"] },
       "ratelimits": [
         { "name": "RATE_LIMIT_IP", "namespace_id": "3001", "simple": { "limit": 10, "period": 60 } },

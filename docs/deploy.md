@@ -1,6 +1,6 @@
 # 本番デプロイ手順（Supabase + Cloudflare Workers）
 
-構成：Cloudflare Workers（Next.js を OpenNext で載せる）→（Hyperdrive）→ Supabase Postgres + pgvector（個人開発用プロジェクト `personal-dev` の `torise` スキーマ）
+構成：Cloudflare Workers（Next.js を OpenNext で載せる）→ Hyperdrive → Supabase Postgres + pgvector（個人開発用プロジェクト `personal-dev` の `torise` スキーマ）
 シークレットの扱いは [secrets.md](secrets.md) を参照。**値はチャットやコマンドライン引数に書かず、非表示入力で登録する。**
 
 以下は `production` の手順。`staging` も `--env staging` / `--profile staging` に読み替えて同じ手順で用意できる。
@@ -47,12 +47,24 @@ pnpm secrets cf-put DATABASE_URL --env production                       # torise
 `wrangler.jsonc` の `secrets.required` によって、デプロイ時にこの 3 つが登録されているかが確認される。
 本番の Worker に渡すのは **読み取り専用の `torise_app`** だけ。`torise_owner` の接続文字列は Cloudflare に置かない。
 
-## 3.（任意・推奨）Hyperdrive
-Hyperdrive を使うと、Supabase への接続がエッジでプールされ、リクエストごとの接続確立のコストが下がる。
-1. Cloudflare ダッシュボードの **Storage & Databases → Hyperdrive → Create** で作成する。接続先には **torise_app** の Session pooler（5432）の接続文字列を入れる。
+## 3. Hyperdrive（必須）
+**Workers から Supabase に直接つなぐことはできない。** Workers の TCP ソケットは TLS の証明書を必ず検証し、Supabase の DB が使う Supabase 独自の認証局の証明書を拒否する（`TLS handshake failed: invalid peer certificate: UnknownIssuer`。本番では `Connection terminated unexpectedly` として現れた）。`pg` の `ssl.rejectUnauthorized: false` はこの検証には効かない。
+そこで、Supabase との TLS は Hyperdrive に任せ、Worker は Hyperdrive につなぐ。接続のプールとクエリのキャッシュも Hyperdrive が行う。
+
+1. Cloudflare ダッシュボードの **ストレージとデータベース → Hyperdrive → 作成** で作成する。
+
+   | 項目 | 値 |
+   | :--- | :--- |
+   | 名前 | `torise-db` |
+   | ホスト | Supabase の Session pooler のホスト（例：`aws-0-ap-northeast-1.pooler.supabase.com`） |
+   | ポート | `5432`（Session pooler） |
+   | データベース | `postgres` |
+   | ユーザー | `torise_app.<project-ref>`（**読み取り専用のユーザー**） |
+   | パスワード | torise_app のパスワード |
+
    - `wrangler hyperdrive create --connection-string=...` でも作れるが、パスワードがシェル履歴に残るのでダッシュボードを推奨する。
-2. 表示された ID を、`wrangler.jsonc` の `env.production` にある `"hyperdrive"` のコメントを外して設定する。
-3. アプリ側の変更は不要。`src/db/client.ts` の `withDb()` は `HYPERDRIVE` バインディングがあればそれを使う。
+2. 作成した Hyperdrive の ID（URL の `/hyperdrive/<ID>/` の部分）を、`wrangler.jsonc` の `env.production.hyperdrive` に設定する。ID はシークレットではない。
+3. アプリ側の変更は不要。`src/db/client.ts` の `withDb()` は `HYPERDRIVE` バインディングがあればそれを使う（Cloudflare Secret の `DATABASE_URL` は、Hyperdrive が無い場合の予備として残る）。
 
 ## 4. デプロイ（GitHub 連携：Workers Builds）
 bar-tab-roulette（Pages）と同じく、GitHub に push すると Cloudflare 側でビルドとデプロイが行われる。

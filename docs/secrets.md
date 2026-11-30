@@ -58,5 +58,5 @@ pnpm secrets cf-put GOOGLE_GENERATIVE_AI_API_KEY --env staging
   - `.npmrc` の `node-linker=hoisted`：pnpm 既定のシンボリックリンク型 `node_modules` のままだと、`.open-next` へのコピー時に `Access is denied` と `styled-jsx` の解決失敗が起きる（bar-tab-roulette の `btr/.npmrc` と同じ対策）。
   - `next.config.ts` で `cacheComponents` / `partialPrefetching` を無効化：Workers 上ではリクエストがハングして 500 になるため。互換性フラグ `no_handle_cross_request_promise_resolution` では直らず、ランタイムがクラッシュした。
   - OpenNext 自体は起動時に「Windows では完全には互換性がない」と警告を出す。本番のデプロイは CI（Linux）から行う方針は変えない。
-- **Workers 上の DB 接続**：Workers では、リクエストをまたいで `pg` の Pool を使い回せません。そのため `src/db/client.ts` の `withDb()` は、Workers 上ではリクエストごとに接続し、応答を返したあとに `waitUntil` で接続を閉じます。接続先は Hyperdrive のバインディング（`HYPERDRIVE`）があればそれを、無ければ `DATABASE_URL` を使います。
+- **Workers 上の DB 接続**：Workers では、リクエストをまたいで `pg` の Pool を使い回せません。そのため `src/db/client.ts` の `withDb()` は、Workers 上ではリクエストごとに接続し、閉じ終わるまで待ちます（`waitUntil` で裏側に回すと、後続の LLM 呼び出しが数秒止まったため）。接続先は Hyperdrive のバインディング（`HYPERDRIVE`）です。Supabase の証明書は Workers の TLS 検証を通らないので、本番では Hyperdrive が必須です（docs/deploy.md の手順 3）。
 - チームで開発するようになったら、ラッパー内部のキーチェーン読み出し部分（`scripts/lib/keychain.ts`）を SOPS + age や 1Password CLI に差し替えます。アプリのコードと Cloudflare の設定は変えずに済みます。
