@@ -49,7 +49,7 @@ flowchart LR
 | アプリ | Next.js 16 (App Router) / TypeScript (strict) / Tailwind CSS v4 / pnpm |
 | LLM / Embedding | Vercel AI SDK + Google Gemini API 無料枠（`gemini-3.5-flash-lite` / `gemini-embedding-2` を 1536 次元で使用） |
 | 判断ゲート | Jev（`@typesafe-ai/sdk`）／ Mock 実装 |
-| DB | PostgreSQL 17 + pgvector（HNSW）／ Drizzle ORM — ローカル: `supabase/postgres` を **WSL containers (wslc)** で起動 / 本番: Supabase |
+| DB | PostgreSQL 17 + pgvector（HNSW）／ Drizzle ORM — ローカル: `supabase/postgres` を **WSL containers (wslc)** で起動 / 本番: Supabase の個人開発用プロジェクトを複数アプリで共有し、`torise` スキーマと専用ユーザー（マイグレーション用の所有者と、実行時用の読み取り専用ユーザー）で分離 |
 | ホスティング | Cloudflare Workers（`@opennextjs/cloudflare`）、Rate Limiting バインディング、Hyperdrive（任意） |
 | シークレット | ローカル: OS キーチェーン / 本番: Cloudflare Secret。**平文の `.env` は使わない**（[docs/secrets.md](docs/secrets.md)） |
 | テスト・CI | Vitest（ゲートとパイプラインの分岐・フォールバック）、評価 CLI、GitHub Actions |
@@ -115,4 +115,6 @@ src/
 ├── rag/                 # pipeline（askManual）・gates（Jev / Mock）・retriever・generator
 └── scripts/             # eval・search・疎通確認
 scripts/                 # with-secrets（キーチェーン → 環境変数）、secrets CLI、ローカル DB 管理
+supabase/setup-torise.sql # 共有 Supabase プロジェクトに torise のスキーマとユーザーを作る SQL
+drizzle/                 # マイグレーション（torise スキーマ）
 ```

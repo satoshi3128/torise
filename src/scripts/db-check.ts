@@ -31,9 +31,9 @@ async function main() {
     const { rows: d } = await pool.query<{ d: number }>("select '[1,0]'::vector <=> '[0,1]'::vector as d");
     console.log("cosine dist:", d[0]?.d, "(expected 1)");
     const { rows: c } = await pool.query<{ n: string }>(
-      "select count(*)::text as n from information_schema.tables where table_name = 'manual_chunks'",
+      "select count(*)::text as n from information_schema.tables where table_schema = 'torise' and table_name = 'manual_chunks'",
     );
-    console.log("manual_chunks table:", c[0]?.n === "1" ? "exists" : "missing");
+    console.log("torise.manual_chunks:", c[0]?.n === "1" ? "exists" : "missing");
   }
   await pool.end();
 }

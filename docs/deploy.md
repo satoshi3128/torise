@@ -1,6 +1,6 @@
 # 本番デプロイ手順（Supabase + Cloudflare Workers）
 
-構成：Cloudflare Workers（Next.js を OpenNext で載せる）→（Hyperdrive）→ Supabase Postgres + pgvector
+構成：Cloudflare Workers（Next.js を OpenNext で載せる）→（Hyperdrive）→ Supabase Postgres + pgvector（個人開発用プロジェクト `personal-dev` の `torise` スキーマ）
 シークレットの扱いは [secrets.md](secrets.md) を参照。**値はチャットやコマンドライン引数に書かず、非表示入力で登録する。**
 
 以下は `production` の手順。`staging` も `--env staging` / `--profile staging` に読み替えて同じ手順で用意できる。
@@ -10,33 +10,46 @@
 - 本番用の Gemini API キー（ローカルとは**別の** AI Studio プロジェクトで発行し、課金はつながない）
 - 本番用の Jev API キー（console.typesafe.ai/keys）
 
-## 1. Supabase：本番 DB を作る
-1. Supabase でプロジェクトを作成する（リージョンは Tokyo など、Workers の利用者に近い場所）。
-2. **Connect** から接続文字列を 2 種類控える。
-   - **Session pooler**（port 5432）：マイグレーション・データ投入・Hyperdrive 用
-   - **Transaction pooler**（port 6543）：Hyperdrive を使わずに Workers から直接つなぐ場合
-3. マイグレーションと取説データの投入はローカルから行う。本番用の値は、キーチェーンの `production` プロファイルに入れる。
+## 1. Supabase：共有プロジェクト（personal-dev）に torise 用のスキーマとユーザーを作る
+個人開発用の Supabase プロジェクト 1 つを複数のアプリで共有し、アプリごとにスキーマと DB ユーザーを分ける。
+
+| ユーザー | 用途 | 権限 | 接続文字列の置き場所 |
+| :--- | :--- | :--- | :--- |
+| `torise_owner` | マイグレーション・データ投入 | `torise` スキーマの所有者 | ローカルの OS キーチェーン（`production` プロファイル）だけ |
+| `torise_app` | 本番アプリの実行時 | `torise` スキーマの **SELECT だけ** | Cloudflare Secret / Hyperdrive |
+
+1. パスワードを 2 つ生成する（PowerShell 7。ターミナルに表示されるだけで、どこにも保存されない）。
    ```powershell
-   pnpm secrets set DATABASE_URL --profile production                  # Session pooler の接続文字列
-   pnpm secrets set GOOGLE_GENERATIVE_AI_API_KEY --profile production  # 本番用の Gemini キー
+   1..2 | % { [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)).ToLower() }
+   ```
+2. Supabase の **SQL Editor** に [`supabase/setup-torise.sql`](../supabase/setup-torise.sql) の内容を貼り、`<OWNER_PASSWORD>` と `<APP_PASSWORD>` を置き換えて実行する。最後の確認クエリで 2 つのロールが表示されれば成功。**スニペットとして保存せずにタブを閉じる。**
+3. **Connect → Connection String** で接続文字列の形を確認し、ユーザー名とパスワードを置き換える。
+   - Session pooler（port 5432）：`postgresql://torise_owner.<project-ref>:<OWNER_PASSWORD>@<pooler-host>:5432/postgres`
+   - Transaction pooler（port 6543）：`postgresql://torise_app.<project-ref>:<APP_PASSWORD>@<pooler-host>:6543/postgres`
+   - `<project-ref>` と `<pooler-host>`（例：`aws-1-ap-northeast-1.pooler.supabase.com`）は画面に表示されている値を使う。
+4. ローカルから、`torise_owner` でマイグレーションとデータ投入を行う。
+   ```powershell
+   pnpm secrets set DATABASE_URL --profile production                  # torise_owner の Session pooler の接続文字列
+   pnpm secrets set GOOGLE_GENERATIVE_AI_API_KEY --profile production  # 本番用の Gemini キー（Embedding に使う）
    pnpm db:check:prod      # 接続と pgvector の確認
-   pnpm db:migrate:prod    # pgvector 拡張・manual_chunks・RLS
+   pnpm db:migrate:prod    # torise スキーマに manual_chunks・RLS・読み取りポリシーを作成
    pnpm db:seed:prod       # 38 チャンクを Embedding して投入
    ```
-   投入が終わったら、`DATABASE_URL` の production プロファイルは `pnpm secrets delete DATABASE_URL --profile production` で消してよい（本番の値は Cloudflare 側にだけ置く）。
+   `setup-torise.sql` と同じ手順は、ローカルの検証用 DB で、マイグレーション・データ投入・`torise_app` の読み取りが通り、書き込みや DDL が拒否されることを確認済み。
 
 ## 2. Cloudflare：Worker にシークレットを登録する
 ```powershell
 pnpm wrangler login                                                    # ブラウザで認証
 pnpm secrets cf-put GOOGLE_GENERATIVE_AI_API_KEY --env production       # wrangler の対話入力で登録
 pnpm secrets cf-put TYPESAFE_API_KEY --env production
-pnpm secrets cf-put DATABASE_URL --env production                       # Transaction pooler（6543）の接続文字列
+pnpm secrets cf-put DATABASE_URL --env production                       # torise_app の Transaction pooler（6543）の接続文字列
 ```
 `wrangler.jsonc` の `secrets.required` によって、デプロイ時にこの 3 つが登録されているかが確認される。
+本番の Worker に渡すのは **読み取り専用の `torise_app`** だけ。`torise_owner` の接続文字列は Cloudflare に置かない。
 
 ## 3.（任意・推奨）Hyperdrive
 Hyperdrive を使うと、Supabase への接続がエッジでプールされ、リクエストごとの接続確立のコストが下がる。
-1. Cloudflare ダッシュボードの **Storage & Databases → Hyperdrive → Create** で作成する。接続先には Session pooler の接続文字列を入れる。
+1. Cloudflare ダッシュボードの **Storage & Databases → Hyperdrive → Create** で作成する。接続先には **torise_app** の Session pooler（5432）の接続文字列を入れる。
    - `wrangler hyperdrive create --connection-string=...` でも作れるが、パスワードがシェル履歴に残るのでダッシュボードを推奨する。
 2. 表示された ID を、`wrangler.jsonc` の `env.production` にある `"hyperdrive"` のコメントを外して設定する。
 3. アプリ側の変更は不要。`src/db/client.ts` の `withDb()` は `HYPERDRIVE` バインディングがあればそれを使う。

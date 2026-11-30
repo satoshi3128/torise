@@ -1,4 +1,10 @@
-import { index, pgTable, text, uuid, vector } from "drizzle-orm/pg-core";
+import { index, pgSchema, text, uuid, vector } from "drizzle-orm/pg-core";
+
+/**
+ * Supabase の個人開発用プロジェクトを複数のアプリで共有するため、テーブルはアプリ専用のスキーマに置く。
+ * 権限の設計は supabase/setup-torise.sql を参照。
+ */
+export const toriseSchema = pgSchema("torise");
 
 /**
  * EMBEDDING_DIM (既定 1536。gemini-embedding-2 の outputDimensionality) と一致させること。
@@ -6,7 +12,7 @@ import { index, pgTable, text, uuid, vector } from "drizzle-orm/pg-core";
  */
 export const EMBEDDING_DIMENSIONS = 1536;
 
-export const manualChunks = pgTable(
+export const manualChunks = toriseSchema.table(
   "manual_chunks",
   {
     id: uuid("id").primaryKey().defaultRandom(),

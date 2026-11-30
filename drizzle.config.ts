@@ -8,6 +8,8 @@ export default defineConfig({
   out: "./drizzle",
   dialect: "postgresql",
   dbCredentials: { url: process.env.DATABASE_URL! },
-  // Supabase 標準スキーマ (auth, storage 等) は管理対象外
-  schemaFilter: ["public"],
+  // アプリ専用スキーマだけを管理する（共有プロジェクトの他アプリや Supabase 標準スキーマには触れない）
+  schemaFilter: ["torise"],
+  // マイグレーション履歴もアプリ専用スキーマに置く（既定の "drizzle" スキーマだと他アプリとぶつかる）
+  migrations: { schema: "torise", table: "__drizzle_migrations" },
 });

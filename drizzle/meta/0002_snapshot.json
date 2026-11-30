@@ -1,12 +1,12 @@
 {
-  "id": "ea08a4e6-90b9-4ef5-b0bc-5de250f588b4",
-  "prevId": "b2cc447f-84e7-441d-8a9b-266502a40c86",
+  "id": "a66d54d0-d17b-44ff-ad82-5b3c656cfdfd",
+  "prevId": "a67fb4cb-47a7-4511-9572-a0d7b968fad0",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.manual_chunks": {
+    "torise.manual_chunks": {
       "name": "manual_chunks",
-      "schema": "",
+      "schema": "torise",
       "columns": {
         "id": {
           "name": "id",
@@ -79,7 +79,9 @@
     }
   },
   "enums": {},
-  "schemas": {},
+  "schemas": {
+    "torise": "torise"
+  },
   "views": {},
   "sequences": {},
   "roles": {},
