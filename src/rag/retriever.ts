@@ -1,6 +1,6 @@
 import { cosineDistance, desc, sql } from "drizzle-orm";
 import { RAG_CONFIG } from "@/config";
-import { getDb } from "@/db/client";
+import { withDb } from "@/db/client";
 import { manualChunks } from "@/db/schema";
 import { embedQuery } from "./llm";
 import type { ApplianceType, RetrievedChunk } from "./types";
@@ -19,19 +19,21 @@ export async function searchManual(question: string, topK: number = RAG_CONFIG.t
   const t1 = performance.now();
 
   const similarity = sql<number>`1 - (${cosineDistance(manualChunks.embedding, embedding)})`;
-  const rows = await getDb()
-    .select({
-      id: manualChunks.id,
-      applianceType: manualChunks.applianceType,
-      model: manualChunks.model,
-      category: manualChunks.category,
-      sourceSection: manualChunks.sourceSection,
-      content: manualChunks.content,
-      similarity,
-    })
-    .from(manualChunks)
-    .orderBy(desc(similarity))
-    .limit(topK);
+  const rows = await withDb((db) =>
+    db
+      .select({
+        id: manualChunks.id,
+        applianceType: manualChunks.applianceType,
+        model: manualChunks.model,
+        category: manualChunks.category,
+        sourceSection: manualChunks.sourceSection,
+        content: manualChunks.content,
+        similarity,
+      })
+      .from(manualChunks)
+      .orderBy(desc(similarity))
+      .limit(topK),
+  );
   const t2 = performance.now();
 
   return {

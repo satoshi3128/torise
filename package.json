@@ -21,14 +21,17 @@
     "db:migrate": "tsx scripts/with-secrets.ts --require DATABASE_URL -- drizzle-kit migrate",
     "jev:ping": "tsx scripts/with-secrets.ts -- tsx src/scripts/jev-ping.ts",
     "cf:build": "opennextjs-cloudflare build",
-    "preview": "tsx scripts/with-secrets.ts --require DATABASE_URL -- opennextjs-cloudflare preview",
+    "preview": "tsx scripts/with-secrets.ts --require DATABASE_URL,GOOGLE_GENERATIVE_AI_API_KEY -- wrangler dev",
     "deploy:staging": "pnpm secrets check && opennextjs-cloudflare build && opennextjs-cloudflare deploy --env staging",
     "deploy:production": "pnpm secrets check && opennextjs-cloudflare build && opennextjs-cloudflare deploy --env production",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
     "llm:ping": "tsx scripts/with-secrets.ts --require GOOGLE_GENERATIVE_AI_API_KEY -- tsx src/scripts/llm-ping.ts",
     "db:seed": "tsx scripts/with-secrets.ts --require DATABASE_URL,GOOGLE_GENERATIVE_AI_API_KEY -- tsx src/db/seed.ts",
     "search": "tsx scripts/with-secrets.ts --require DATABASE_URL,GOOGLE_GENERATIVE_AI_API_KEY -- tsx src/scripts/search.ts",
-    "eval": "tsx scripts/with-secrets.ts --require DATABASE_URL,GOOGLE_GENERATIVE_AI_API_KEY -- tsx src/scripts/eval.ts"
+    "eval": "tsx scripts/with-secrets.ts --require DATABASE_URL,GOOGLE_GENERATIVE_AI_API_KEY -- tsx src/scripts/eval.ts",
+    "db:check:prod": "tsx scripts/with-secrets.ts --profile production --require DATABASE_URL -- tsx src/scripts/db-check.ts",
+    "db:migrate:prod": "tsx scripts/with-secrets.ts --profile production --require DATABASE_URL -- drizzle-kit migrate",
+    "db:seed:prod": "tsx scripts/with-secrets.ts --profile production --require DATABASE_URL,GOOGLE_GENERATIVE_AI_API_KEY -- tsx src/db/seed.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.129",

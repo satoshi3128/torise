@@ -1,0 +1,41 @@
+# Cloudflare Workers へのデプロイ（手動実行）。
+# docs/secrets.md の方針どおり、CI に置くシークレットはデプロイ用の 2 つだけ。
+# アプリのシークレット（DATABASE_URL など）は Cloudflare 側に登録してあるものを使う。
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: デプロイ先
+        type: choice
+        options: [staging, production]
+        default: staging
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm secrets check
+      - run: pnpm typecheck && pnpm lint && pnpm test
+      - run: pnpm exec opennextjs-cloudflare build
+      - run: pnpm exec opennextjs-cloudflare deploy --env ${{ inputs.environment }}
+        env:
+          # 対象 Worker のデプロイに必要な最小権限のトークンにする（Workers Scripts: Edit など）
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

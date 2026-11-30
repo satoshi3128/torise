@@ -1,15 +1,29 @@
 # 家電取扱説明書 RAG × Jev
 
 架空メーカー「Sample Electronics」の家電 3 機種（エアコン・電子レンジ・洗濯機）の取扱説明書に答える RAG チャットボットです。
-TypeSafe AI の意思決定モデル **Jev** を RAG の前段・後段に「判断ゲート」として置き、**高速化・低コスト化・ハルシネーション抑制**を狙います。
-通常 RAG と Jev 強化 RAG の違いを UI 上で比較できます。
+TypeSafe AI の意思決定モデル **Jev** を RAG の前段・後段に「判断ゲート」として置き、**すべての質問を LLM に送らない**ことで、**高速化・低コスト化・ハルシネーション抑制**を狙います。
+同じ質問を通常の RAG と並べて実行し、ステップごとの処理時間とスキップされたステップを画面上で比べられます。
 
-- 仕様書: [docs/spec.md](docs/spec.md)
-- Jev 調査メモ: [docs/jev-notes.md](docs/jev-notes.md)
-- LLM（Gemini 無料枠）メモ: [docs/llm-notes.md](docs/llm-notes.md)
-- シークレット管理（OS キーチェーン × Cloudflare）: [docs/secrets.md](docs/secrets.md)
+![比較モードの画面：記載なしの質問で、Jev 強化 RAG は LLM 生成をスキップしている](docs/images/demo.jpg)
 
-> 🚧 開発中（Phase 3: API・UI まで完了。残りは Phase 4 のデプロイと仕上げ）
+## 仕組み
+
+```mermaid
+flowchart LR
+  Q[質問] --> PRE{"Jev 前段<br/>対象判定・安全判定"}
+  PRE -- 安全緊急 --> SAFE[定型の安全案内<br/>使用中止・修理窓口]
+  PRE -- 対象外 --> OOS[定型の対象外案内]
+  PRE -- 対象内 --> S["ベクトル検索<br/>Gemini Embedding + pgvector<br/>top 5"]
+  S --> POST{"Jev 後段<br/>チャンクごとに<br/>答えが書かれているか"}
+  POST -- 根拠なし --> NF["「取扱説明書に<br/>記載がありません」"]
+  POST -- 根拠あり --> LLM["Gemini で回答生成<br/>選んだチャンクだけを渡す"]
+  LLM --> A[回答 + 出典]
+```
+
+- **前段ゲート**：Jev の `choice` 質問 1 回で `safety_emergency` / `in_scope` / `out_of_scope` に分類します。危険な症状は取りこぼしの方が問題なので、最上位の判定でなくても確率がしきい値を超えれば安全案内を優先します。
+- **後段ゲート**：検索した各チャンクについて、「この抜粋だけで答えられるか」を Jev の `noul` 質問で並列に判定します。Jev は間接参照が苦手なので、チャンクを番号で指させず、1 リクエストに 1 チャンクだけを渡します。採用したチャンクだけを LLM に渡し、1 件も無ければ LLM を呼ばずに「記載なし」と返します。
+- **フォールバック**：Jev がタイムアウト（1.5 秒、リトライなし）やエラーになったときは、通常の RAG と同じ動きに戻し、`debug.fallbacks` に記録します。
+- **差し替えられる判断層**：パイプラインは `DecisionGate` インターフェースにだけ依存します。Jev と Mock（キーワードと類似度による判定。API キー無しで動く）を設定で切り替えられます。
 
 ## 評価結果（通常 RAG vs Jev 強化 RAG）
 
@@ -26,77 +40,79 @@ TypeSafe AI の意思決定モデル **Jev** を RAG の前段・後段に「判
 | 対象内（平均） | 1,283ms | 1,586ms（ゲート 2 回分の約 340ms が加わる） |
 
 - 対象内の質問では、ゲートを 2 回通るぶん遅くなります。その代わり、LLM に渡すチャンクを 5 件から関連する 1〜2 件に絞るので、入力トークンは約 6 割減ります。
-- 参考：Mock ゲート（キーワードと類似度で判定）は 19/20 でした。「保証期間」のような、取説に書かれていない質問を見抜けません（[docs/eval-result-mock.md](docs/eval-result-mock.md)）。
+- Mock ゲート（キーワードと類似度で判定）は 19/20 でした。「保証期間」のような、取説に書かれていない質問を見抜けません（[docs/eval-result-mock.md](docs/eval-result-mock.md)）。
 
 ## 技術スタック
 
 | レイヤー | 採用技術 |
 | :--- | :--- |
 | アプリ | Next.js 16 (App Router) / TypeScript (strict) / Tailwind CSS v4 / pnpm |
-| DB | PostgreSQL 17 + pgvector — ローカル: `supabase/postgres` を **WSL containers (wslc)** で起動 / 本番: Supabase |
-| ORM | Drizzle ORM (`node-postgres`) |
 | LLM / Embedding | Vercel AI SDK + Google Gemini API 無料枠（`gemini-3.5-flash-lite` / `gemini-embedding-2` を 1536 次元で使用） |
-| 判断ゲート | Jev (`@typesafe-ai/sdk`)。API キーなしでも動くモック実装あり |
-| ホスティング | Cloudflare Workers（`@opennextjs/cloudflare`） |
-| シークレット | ローカル: OS キーチェーン（`@napi-rs/keyring`）/ 本番: Cloudflare Secret。**平文の .env は使わない** |
+| 判断ゲート | Jev（`@typesafe-ai/sdk`）／ Mock 実装 |
+| DB | PostgreSQL 17 + pgvector（HNSW）／ Drizzle ORM — ローカル: `supabase/postgres` を **WSL containers (wslc)** で起動 / 本番: Supabase |
+| ホスティング | Cloudflare Workers（`@opennextjs/cloudflare`）、Rate Limiting バインディング、Hyperdrive（任意） |
+| シークレット | ローカル: OS キーチェーン / 本番: Cloudflare Secret。**平文の `.env` は使わない**（[docs/secrets.md](docs/secrets.md)） |
+| テスト・CI | Vitest（ゲートとパイプラインの分岐・フォールバック）、評価 CLI、GitHub Actions |
 
 ## セットアップ（ローカル）
 
 ### 前提
 - Node.js 22.18+ / pnpm 10
-- Windows 11 + WSL 2.x 以降（`wslc` コマンドが使えること。`wsl --update` で入ります）
-  - wslc は Docker Compose と Docker ソケット互換を持たないため、Supabase CLI（`supabase start`）は使いません。
-    本番の Supabase と同じ `supabase/postgres` イメージを単体のコンテナとして起動します（Studio などは起動しません）。
+- Windows 11 + WSL 2.x 以降（`wslc` が使えること。`wsl --update` で入ります）
+  - wslc は Docker Compose と Docker ソケット互換を持たないため、Supabase CLI（`supabase start`）は使いません。本番の Supabase と同じ `supabase/postgres` イメージを単体のコンテナとして起動します。
+- API キー：Google AI Studio（Gemini）、TypeSafe（Jev。無くても Mock ゲートで動きます）
 
 ### 手順
 ```powershell
 pnpm install
-pnpm secrets set DATABASE_URL   # 非表示入力 → OS キーチェーン（postgres://postgres:postgres@127.0.0.1:54322/postgres）
+pnpm secrets set DATABASE_URL                  # 非表示入力 → OS キーチェーン（postgres://postgres:postgres@127.0.0.1:54322/postgres）
 pnpm secrets set GOOGLE_GENERATIVE_AI_API_KEY
-pnpm secrets set TYPESAFE_API_KEY   # (任意) Jev を使う場合
-pnpm db:start                   # wslc で Postgres を起動（127.0.0.1:54322）
-pnpm db:migrate                 # pgvector 拡張 + manual_chunks テーブルを作成
-pnpm db:check                   # 接続と pgvector の動作確認
-pnpm llm:ping                   # Gemini（生成と Embedding）の疎通確認
-pnpm jev:ping                   # (任意) TYPESAFE_API_KEY を設定した場合の Jev 疎通確認
-pnpm dev                        # キーチェーンの値を環境変数として注入して next dev を起動
+pnpm secrets set TYPESAFE_API_KEY              # 任意（無い場合は .env.local に GATE_IMPL=mock）
+pnpm db:start                                  # wslc で Postgres を起動（127.0.0.1:54322）
+pnpm db:migrate                                # pgvector 拡張 + manual_chunks + RLS
+pnpm db:seed                                   # 取説 38 チャンクを Embedding して投入（何度実行しても同じ結果）
+pnpm dev                                       # キーチェーンの値を環境変数として渡して next dev を起動 → http://localhost:3000
 ```
 
-### RAG の動作確認
-```powershell
-pnpm db:seed                    # 取説 JSON（3 機種 38 チャンク）を Embedding して DB に投入（何度実行しても同じ結果）
-pnpm search "エラーコードU04の意味は？"   # ベクトル検索の上位 5 件を表示
-pnpm search --check             # 代表的な 12 問で、期待したチャンクが上位 3 件に入るかを確認
-pnpm test                       # 単体テスト（Mock ゲート・パイプラインの分岐とフォールバック）
-pnpm eval --gate mock           # 通常 RAG と Jev 強化 RAG の比較 → docs/eval-result-mock.md
-pnpm eval --gate jev            # Jev 本番のゲートで比較（TYPESAFE_API_KEY が必要）→ docs/eval-result-jev.md
-```
-
-### DB 管理コマンド
+### 確認・評価コマンド
 | コマンド | 内容 |
 | :--- | :--- |
-| `pnpm db:start` / `db:stop` | コンテナを起動 / 停止（データはボリューム `torise-pgdata` に残る） |
-| `pnpm db:status` / `db:logs` | 状態とログを確認 |
-| `pnpm db:psql` | psql でコンテナに接続 |
-| `pnpm db:reset` | コンテナとボリュームを削除（データ消去） |
-| `pnpm db:generate` | スキーマ変更からマイグレーションを生成 |
+| `pnpm llm:ping` / `pnpm jev:ping` | Gemini（生成と Embedding）/ Jev の疎通確認 |
+| `pnpm search "<質問>"` / `pnpm search --check` | ベクトル検索の上位 5 件 / 代表 12 問の検索精度チェック |
+| `pnpm test` | 単体テスト |
+| `pnpm eval --gate jev\|mock` | 通常 RAG と Jev 強化 RAG の比較レポートを `docs/eval-result-*.md` に出力（無料枠に合わせて間隔を空けて実行） |
+| `pnpm cf:build` → `pnpm preview` | Cloudflare Workers のランタイム（workerd）でローカル実行 |
+| `pnpm secrets list\|check` | キーチェーンの登録状況 / 平文シークレットと宣言漏れの検査 |
+| `pnpm db:stop\|status\|psql\|reset` | ローカル DB の管理 |
 
-## 本番 DB（Supabase）への接続
-1. Supabase でプロジェクトを作成する。
-2. **Project Settings → Database → Connection string** から接続文字列（Transaction pooler, port 6543）をコピーする。
-3. Cloudflare に登録する: `pnpm secrets cf-put DATABASE_URL --env production`
-4. マイグレーション: `pnpm secrets set DATABASE_URL --profile production` のあと `$env:SECRETS_PROFILE='production'; pnpm db:migrate; Remove-Item env:SECRETS_PROFILE`
-   （`extensions` スキーマに pgvector を作成し、テーブルを作って RLS を有効にする）
+## デプロイ
+Supabase（本番 DB）と Cloudflare Workers へのデプロイ手順は [docs/deploy.md](docs/deploy.md) を参照してください。GitHub Actions（`.github/workflows/deploy.yml`）からもデプロイできます。
 
-## 環境変数とシークレット
-キーの一覧は [.env.example](.env.example)、型定義は [src/env.ts](src/env.ts) にあります。
-シークレット（下表の 🔒）は OS キーチェーンか Cloudflare Secret にだけ置きます。`.env*` に値を書くと、`pnpm dev` などの起動時と `pnpm secrets check` で止まります。詳しくは [docs/secrets.md](docs/secrets.md) を参照してください。
+## 公開デモとしての配慮
+- 質問は 300 文字まで。回数制限は IP ごとに 1 分 10 回、全体で 1 分 15 回（Gemini 無料枠の 15 RPM に合わせた値）。
+- Gemini の無料枠では入力がサービス改善に使われるため、画面に「個人情報や機密情報は入力しないでください」と表示しています。
+- 取説の内容はすべて架空です。
 
-| 変数 | 用途 |
+## ドキュメント
+| | |
 | :--- | :--- |
-| 🔒 `DATABASE_URL` | Postgres の接続文字列 |
-| 🔒 `GOOGLE_GENERATIVE_AI_API_KEY` / `LLM_MODEL` / `EMBEDDING_MODEL` / `EMBEDDING_DIM` | 回答生成と Embedding |
-| `GATE_IMPL` | `mock` または `jev` |
-| 🔒 `TYPESAFE_API_KEY` / `JEV_MODEL` | Jev |
+| [docs/spec.md](docs/spec.md) | 元の仕様書 |
+| [docs/jev-notes.md](docs/jev-notes.md) | Jev の API 調査と、ゲートでの使い方 |
+| [docs/llm-notes.md](docs/llm-notes.md) | Gemini 無料枠のモデル選定と注意点 |
+| [docs/secrets.md](docs/secrets.md) | シークレット管理（OS キーチェーン × Cloudflare）と、Windows で OpenNext を動かすための設定 |
+| [docs/deploy.md](docs/deploy.md) | 本番デプロイ手順 |
 
-チューニング用のパラメータ（topK、各ゲートのしきい値、タイムアウト）は [src/config.ts](src/config.ts) にまとめています。
+## ディレクトリ構成
+```text
+src/
+├── app/                 # page.tsx（チャット UI）、api/chat/route.ts
+├── components/          # チャット・メトリクスパネル
+├── config.ts            # topK・ゲートのしきい値・回数制限（チューニング用）
+├── env.ts               # 環境変数の型定義と SECRET_KEYS
+├── data/                # 架空の取説 JSON（3 機種 38 チャンク）、評価用の質問
+├── db/                  # Drizzle スキーマ、接続（Node / Workers）、シード
+├── lib/rate-limit.ts    # 回数制限（Cloudflare バインディング / メモリ）
+├── rag/                 # pipeline（askManual）・gates（Jev / Mock）・retriever・generator
+└── scripts/             # eval・search・疎通確認
+scripts/                 # with-secrets（キーチェーン → 環境変数）、secrets CLI、ローカル DB 管理
+```

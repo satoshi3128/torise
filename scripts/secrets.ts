@@ -13,8 +13,10 @@
  */
 import { spawnSync } from "node:child_process";
 import { SECRET_KEYS, type SecretKey } from "../src/env";
-import { DEFAULT_PROFILE, deleteSecret, readSecrets, setSecret } from "./lib/keychain";
 import { findPlaintextSecrets } from "./lib/plaintext-guard";
+
+// キーチェーン（ネイティブモジュール）は使うコマンドのときだけ読み込む（CI の `secrets check` では不要）
+const keychain = () => import("./lib/keychain");
 
 const CF_ENVS = ["staging", "production"] as const;
 
@@ -71,19 +73,19 @@ function readHidden(prompt: string): Promise<string> {
 
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
-  const profile = flag(rest, "--profile") ?? DEFAULT_PROFILE;
+  const profile = flag(rest, "--profile") ?? "local";
 
   switch (command) {
     case "set": {
       const key = requireKey(rest[0]);
       const value = (await readHidden(`${key} (${profile}): `)).trim();
       if (!value) throw new Error("空の値は登録できません");
-      setSecret(profile, key, value);
+      (await keychain()).setSecret(profile, key, value);
       console.log(`saved ${key} → OS keychain (torise:${profile})`);
       break;
     }
     case "list": {
-      const { values, missing, unavailable } = readSecrets(profile, SECRET_KEYS);
+      const { values, missing, unavailable } = (await keychain()).readSecrets(profile, SECRET_KEYS);
       console.log(`profile: ${profile}`);
       for (const key of SECRET_KEYS) {
         const state = values[key] ? `set (${values[key].length} chars)` : unavailable.includes(key) ? "keychain unavailable" : "—";
@@ -94,7 +96,7 @@ async function main() {
     }
     case "delete": {
       const key = requireKey(rest[0]);
-      console.log(deleteSecret(profile, key) ? `deleted ${key} (torise:${profile})` : `${key} は登録されていません`);
+      console.log((await keychain()).deleteSecret(profile, key) ? `deleted ${key} (torise:${profile})` : `${key} は登録されていません`);
       break;
     }
     case "check": {
