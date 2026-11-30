@@ -54,18 +54,32 @@ Hyperdrive を使うと、Supabase への接続がエッジでプールされ、
 2. 表示された ID を、`wrangler.jsonc` の `env.production` にある `"hyperdrive"` のコメントを外して設定する。
 3. アプリ側の変更は不要。`src/db/client.ts` の `withDb()` は `HYPERDRIVE` バインディングがあればそれを使う。
 
-## 4. デプロイ
-**ローカルから（Windows でも可）**
+## 4. デプロイ（GitHub 連携：Workers Builds）
+bar-tab-roulette（Pages）と同じく、GitHub に push すると Cloudflare 側でビルドとデプロイが行われる。
+アプリのシークレットは Cloudflare に登録済みのものを実行時に使うので、GitHub やビルドの設定にシークレットは置かない。
+
+1. GitHub にリポジトリを作り、push する。
+2. Cloudflare ダッシュボードで **Workers & Pages → torise-production → Settings → Builds → Connect** を開き、GitHub のリポジトリを選ぶ（初回は「Cloudflare Workers & Pages」GitHub App のインストールが必要）。
+3. ビルドの設定を次のようにする。
+
+   | 項目 | 値 |
+   | :--- | :--- |
+   | Git branch（本番） | `main` |
+   | Build command | `pnpm secrets check && pnpm cf:build` |
+   | Deploy command | `pnpm exec wrangler deploy --env production` |
+   | Root directory | 空欄（リポジトリ直下） |
+   | Build variables | 不要（Node は `.node-version` で 22 を指定。pnpm は `package.json` の `packageManager` が使われる） |
+   | Preview builds（Branch control） | オフ |
+
+   - Worker 名は `torise-production`、`wrangler.jsonc` の名前は `torise` だが、`torise` + `-production` の形なので Workers Builds の名前の照合は通る（公式ドキュメントの「Wrangler Environments」の例外）。
+4. `main` に push（または PR をマージ）すると、本番にデプロイされる。ビルドのログは **Deployments / Builds** タブで確認できる。
+
+**手動でデプロイする場合**（ローカルから。Windows でも可）
 ```powershell
 pnpm deploy:production   # secrets check → OpenNext build → deploy --env production
 ```
 
-**GitHub Actions から（推奨）**
-1. リポジトリの **Settings → Secrets and variables → Actions** に、次の 2 つだけを登録する（ガイドの方針どおり、アプリのシークレットは CI に置かない）。
-   - `CLOUDFLARE_API_TOKEN`：**Edit Cloudflare Workers** テンプレートから、対象アカウントだけに絞って作ったトークン
-   - `CLOUDFLARE_ACCOUNT_ID`
-2. **Actions → Deploy → Run workflow** で `production` を選ぶ（`.github/workflows/deploy.yml`）。
-   - `production` という GitHub Environment に承認者を設定すると、本番へのデプロイ前に承認を挟める。
+テスト・型チェック・lint・平文シークレットの検査は、GitHub Actions の CI（`.github/workflows/ci.yml`）が PR と push のたびに実行する。
 
 ## 5. 確認
 - `https://torise-production.<account>.workers.dev` を開き、サンプル質問 4 カテゴリが動くことを確認する。

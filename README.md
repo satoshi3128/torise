@@ -52,7 +52,7 @@ flowchart LR
 | DB | PostgreSQL 17 + pgvector（HNSW）／ Drizzle ORM — ローカル: `supabase/postgres` を **WSL containers (wslc)** で起動 / 本番: Supabase の個人開発用プロジェクトを複数アプリで共有し、`torise` スキーマと専用ユーザー（マイグレーション用の所有者と、実行時用の読み取り専用ユーザー）で分離 |
 | ホスティング | Cloudflare Workers（`@opennextjs/cloudflare`）、Rate Limiting バインディング、Hyperdrive（任意） |
 | シークレット | ローカル: OS キーチェーン / 本番: Cloudflare Secret。**平文の `.env` は使わない**（[docs/secrets.md](docs/secrets.md)） |
-| テスト・CI | Vitest（ゲートとパイプラインの分岐・フォールバック）、評価 CLI、GitHub Actions |
+| テスト・CI/CD | Vitest（ゲートとパイプラインの分岐・フォールバック）、評価 CLI、GitHub Actions（CI）、Cloudflare Workers Builds（`main` への push でデプロイ） |
 
 ## セットアップ（ローカル）
 
@@ -86,7 +86,7 @@ pnpm dev                                       # キーチェーンの値を環�
 | `pnpm db:stop\|status\|psql\|reset` | ローカル DB の管理 |
 
 ## デプロイ
-Supabase（本番 DB）と Cloudflare Workers へのデプロイ手順は [docs/deploy.md](docs/deploy.md) を参照してください。GitHub Actions（`.github/workflows/deploy.yml`）からもデプロイできます。
+Supabase（本番 DB）と Cloudflare Workers へのデプロイ手順は [docs/deploy.md](docs/deploy.md) を参照してください。`main` への push で、Cloudflare Workers Builds が自動でビルドしてデプロイします。
 
 ## 公開デモとしての配慮
 - 質問は 300 文字まで。回数制限は IP ごとに 1 分 10 回、全体で 1 分 15 回（Gemini 無料枠の 15 RPM に合わせた値）。

@@ -17,6 +17,6 @@ describe("validateSecret", () => {
     expect(validateSecret("DATABASE_URL", value)).not.toBeNull();
   });
   it("API キーは URL として検査しない", () => {
-    expect(validateSecret("GOOGLE_GENERATIVE_AI_API_KEY", "AIzaSyExample_123")).toBeNull();
+    expect(validateSecret("GOOGLE_GENERATIVE_AI_API_KEY", "dummy-api-key-for-test")).toBeNull();
   });
 });

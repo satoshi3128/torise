@@ -40,7 +40,8 @@ pnpm secrets cf-put GOOGLE_GENERATIVE_AI_API_KEY --env production    # wrangler 
 pnpm secrets cf-put GOOGLE_GENERATIVE_AI_API_KEY --env staging
 ```
 - `wrangler.jsonc` の `secrets.required` は env ごとに宣言しています（env 間で継承されないため）。wrangler はデプロイ時に、宣言したシークレットが Worker に登録されているかを検証します。
-- CI からデプロイする場合、CI に置くのは `CLOUDFLARE_API_TOKEN`（対象 Worker のデプロイ権限だけ）と `CLOUDFLARE_ACCOUNT_ID` だけにします。アプリのシークレットは CI に置かず、Cloudflare 側に登録したままにします。
+- デプロイは Cloudflare Workers Builds（GitHub 連携）で行います。ビルドは Cloudflare 側で動くので、GitHub に Cloudflare のトークンを置く必要もありません。アプリのシークレットも GitHub やビルドの設定には置かず、Cloudflare の Secret だけにあります。
+  - GitHub Actions からデプロイする構成に変える場合でも、Actions に置くのはデプロイ用の `CLOUDFLARE_API_TOKEN`（対象 Worker のデプロイ権限だけ）と `CLOUDFLARE_ACCOUNT_ID` だけにします。
 
 ## 守りの仕組み（チェックリストとの対応）
 | ガイドのチェック項目 | このプロジェクトでの実装 |
