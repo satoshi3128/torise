@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "secrets": "tsx scripts/secrets.ts",
     "db:start": "pwsh -NoProfile -File scripts/db.ps1 start",
