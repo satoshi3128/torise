@@ -6,6 +6,8 @@ TypeSafe AI の意思決定モデル **Jev** を RAG の前段・後段に「判
 
 **デモ**：https://torise-production.satoshi-sync-biz.workers.dev
 
+**解説記事（Zenn）**：[すべての質問を LLM に送らない RAG：Jev を判断ゲートにする](https://zenn.dev/megrou/articles/torise-jev-rag-gate)
+
 ![比較モードの画面：記載なしの質問で、Jev 強化 RAG は LLM 生成をスキップしている](docs/images/demo.jpg)
 
 ## 仕組み
