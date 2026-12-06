@@ -15,7 +15,7 @@ import { createGate } from "@/rag/gates";
 import { generateAnswer } from "@/rag/generator";
 import { askManual, type AskManualResponse, type AskMode } from "@/rag/pipeline";
 import { searchManual } from "@/rag/retriever";
-import { NOT_FOUND_MESSAGE } from "@/rag/templates";
+import { isNotFoundAnswer } from "@/rag/templates";
 import { citedAppliances, isGateLlmMismatch } from "./eval-metrics";
 
 type Row = { c: EvalCase; mode: AskMode; run: number; res?: AskManualResponse; error?: string; gateOk?: boolean };
@@ -56,7 +56,7 @@ function summarize(rows: Row[]) {
     searchCalls: res.filter((r) => r.metrics.searchMs != null).length,
     inputTokens: res.reduce((s, r) => s + (r.debug.llmInputTokens ?? 0), 0),
     contextChunks: res.reduce((s, r) => s + r.debug.contextChunks, 0),
-    notFound: res.filter((r) => r.answer.includes(NOT_FOUND_MESSAGE)).length,
+    notFound: res.filter((r) => isNotFoundAnswer(r.answer)).length,
     gateOk: rows.filter((r) => r.gateOk).length,
     mismatch: res.filter(isGateLlmMismatch).length,
     fallbacks: res.reduce((s, r) => s + r.debug.fallbacks.length, 0),

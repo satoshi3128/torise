@@ -36,6 +36,12 @@ describe("isGateLlmMismatch", () => {
     expect(isGateLlmMismatch(res({ sufficient: true, answer: NOT_FOUND_MESSAGE }))).toBe(true);
   });
 
+  it("一部の家電にだけ記載なしと書いた回答は、不一致に数えない", () => {
+    const answer = `エアコン：2 週間に 1 回が目安です。
+洗濯機：${NOT_FOUND_MESSAGE}`;
+    expect(isGateLlmMismatch(res({ sufficient: true, answer }))).toBe(false);
+  });
+
   it("後段ゲートが根拠ありで、LLM が回答したら一致", () => {
     expect(isGateLlmMismatch(res({ sufficient: true, answer: "1. フィルターを外す" }))).toBe(false);
   });
