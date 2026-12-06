@@ -26,6 +26,15 @@ const KATAKANA_WORD = /[ァ-ヶー]{3,}/g;
 
 const now = () => performance.now();
 
+/**
+ * 危険症状のキーワード判定。Mock の前段と、Jev が失敗したときのパイプラインの安全側フォールバックで共有する。
+ */
+export function detectSafetyEmergency(question: string): { hit: boolean; labels: string[] } {
+  const q = question.normalize("NFKC");
+  const labels = SAFETY_PATTERNS.filter(([re]) => re.test(q)).map(([, label]) => label);
+  return { hit: labels.length > 0, labels };
+}
+
 export function keyTerms(question: string): string[] {
   const normalized = question.normalize("NFKC");
   const codes = normalized.match(ERROR_CODE) ?? [];
@@ -39,9 +48,9 @@ export class MockDecisionGate implements DecisionGate {
   async evaluatePreGate(question: string): Promise<PreGateResult> {
     const t = now();
     const q = question.normalize("NFKC");
-    const hits = SAFETY_PATTERNS.filter(([re]) => re.test(q)).map(([, label]) => label);
-    if (hits.length) {
-      return { decision: "safety_emergency", confidence: 0.95, reason: `危険症状のキーワード: ${hits.join("・")}`, latencyMs: Math.round(now() - t) };
+    const safety = detectSafetyEmergency(q);
+    if (safety.hit) {
+      return { decision: "safety_emergency", confidence: 0.95, reason: `危険症状のキーワード: ${safety.labels.join("・")}`, latencyMs: Math.round(now() - t) };
     }
     if (!DOMAIN_TERMS.test(q)) {
       return { decision: "out_of_scope", confidence: 0.8, reason: "家電・取扱説明書に関する語が含まれていない", latencyMs: Math.round(now() - t) };

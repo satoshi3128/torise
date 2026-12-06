@@ -3,9 +3,10 @@
  *   mode "standard": 検索 → LLM 生成を常に実行する（比較の基準）
  *   mode "jev"     : 前段ゲート → 検索 → 後段ゲート → LLM 生成。ゲートの判定で不要なステップを飛ばす
  * ゲートが失敗（タイムアウトや API エラー）したときは通常 RAG と同じ動きにフォールバックし、debug.fallbacks に記録する。
+ * ただし前段の失敗時も、危険症状のキーワードを含む質問は LLM に渡さず、決まった安全案内を返す。
  */
 import { RAG_CONFIG } from "@/config";
-import { createGate, type DecisionGate, type PostGateResult, type PreGateResult } from "./gates";
+import { createGate, detectSafetyEmergency, type DecisionGate, type PostGateResult, type PreGateResult } from "./gates";
 import { generateAnswer, type GenerateResult } from "./generator";
 import { searchManual, type SearchResult } from "./retriever";
 import { NOT_FOUND_MESSAGE, OUT_OF_SCOPE_MESSAGE, SAFETY_MESSAGE } from "./templates";
@@ -34,7 +35,8 @@ export type AskManualResponse = {
     /** LLM に渡したチャンク数と入力トークン数（コスト比較用） */
     contextChunks: number;
     llmInputTokens: number | null;
-    fallbacks: Array<{ stage: "pre_gate" | "post_gate"; error: string }>;
+    /** recovery: フォールバック中に別の手段で判定したとき（keyword_safety = キーワードで危険症状と判定） */
+    fallbacks: Array<{ stage: "pre_gate" | "post_gate"; error: string; recovery?: "keyword_safety" }>;
   };
 };
 
@@ -106,9 +108,24 @@ export async function askManual(
         return finish(pre.decision === "safety_emergency" ? SAFETY_MESSAGE : OUT_OF_SCOPE_MESSAGE, []);
       }
     } catch (e) {
-      metrics.jevPreMs = Math.round(performance.now() - t);
+      const elapsed = Math.round(performance.now() - t);
+      metrics.jevPreMs = elapsed;
+      // 危険症状を LLM の生成に任せない。ゲートが落ちていてもキーワードで拾えるものは安全案内で返す
+      const safety = detectSafetyEmergency(question);
+      if (safety.hit) {
+        debug.fallbacks.push({ stage: "pre_gate", error: errorMessage(e), recovery: "keyword_safety" });
+        console.warn(`[askManual] pre_gate failed, keyword safety hit (${safety.labels.join(",")}), returning safety message: ${errorMessage(e)}`);
+        debug.preGate = {
+          decision: "safety_emergency",
+          confidence: 0.95,
+          reason: `前段ゲートが失敗したため、キーワードによる安全判定を使用（${safety.labels.join("・")}）`,
+          latencyMs: elapsed,
+        };
+        metrics.skippedSteps = ["search", "post_gate", "llm"];
+        return finish(SAFETY_MESSAGE, []);
+      }
       debug.fallbacks.push({ stage: "pre_gate", error: errorMessage(e) });
-      console.warn(`[askManual] pre_gate failed, falling back to in_scope: ${errorMessage(e)}`);
+      console.warn(`[askManual] pre_gate failed, no safety keyword, falling back to in_scope: ${errorMessage(e)}`);
     }
   }
 

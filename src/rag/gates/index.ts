@@ -3,6 +3,7 @@ import type { DecisionGate } from "./interface";
 import { JevDecisionGate } from "./jev";
 import { MockDecisionGate } from "./mock";
 
+export { detectSafetyEmergency } from "./mock";
 export type { DecisionGate, PostGateResult, PreGateDecision, PreGateResult } from "./interface";
 
 export function createGate(impl: "mock" | "jev" = getEnv().GATE_IMPL): DecisionGate {

@@ -93,7 +93,22 @@ describe("askManual (jev)", () => {
     const deps = makeDeps({ pre: new Error("timeout") });
     const r = await askManual("質問", { mode: "jev" }, deps);
     expect(r.debug.fallbacks).toEqual([{ stage: "pre_gate", error: "Error: timeout" }]);
+    expect(r.debug.preGate).toBeUndefined();
+    expect(deps.search).toHaveBeenCalled();
     expect(deps.generate).toHaveBeenCalled();
+  });
+
+  it("前段ゲートが失敗しても、危険症状のキーワードがあれば LLM を呼ばずに安全案内を返す", async () => {
+    const deps = makeDeps({ pre: new Error("timeout") });
+    const r = await askManual("電子レンジから火花が出ました", { mode: "jev" }, deps);
+    expect(r.answer).toBe(SAFETY_MESSAGE);
+    expect(r.citations).toEqual([]);
+    expect(r.metrics.skippedSteps).toEqual(["search", "post_gate", "llm"]);
+    expect(deps.search).not.toHaveBeenCalled();
+    expect(deps.generate).not.toHaveBeenCalled();
+    expect(r.debug.fallbacks).toEqual([{ stage: "pre_gate", error: "Error: timeout", recovery: "keyword_safety" }]);
+    expect(r.debug.preGate?.decision).toBe("safety_emergency");
+    expect(r.debug.preGate?.reason).toContain("火花");
   });
 
   it("後段ゲートが失敗したら上位チャンクで生成し、フォールバックを記録する", async () => {

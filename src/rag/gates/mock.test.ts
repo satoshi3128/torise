@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EVAL_CASES, EXPECTED } from "@/data/eval-cases";
 import type { RetrievedChunk } from "../types";
-import { keyTerms, MockDecisionGate } from "./mock";
+import { detectSafetyEmergency, keyTerms, MockDecisionGate } from "./mock";
 
 const gate = new MockDecisionGate();
 
@@ -55,6 +55,17 @@ describe("MockDecisionGate.evaluatePostGate", () => {
   it("最上位の類似度がしきい値未満なら根拠なし", async () => {
     const r = await gate.evaluatePostGate("洗濯物の干し方", [chunk("a", 0.5, "脱水できないときは")]);
     expect(r.sufficient).toBe(false);
+  });
+});
+
+describe("detectSafetyEmergency", () => {
+  it("危険症状のキーワードをラベルで返す（全角・半角の揺れは NFKC で吸収）", () => {
+    expect(detectSafetyEmergency("焦げ臭いにおいがして火花が出た")).toEqual({ hit: true, labels: ["焦げ臭い", "火花"] });
+    expect(detectSafetyEmergency("ﾋﾞﾘﾋﾞﾘする").labels).toEqual(["感電"]);
+  });
+
+  it("危険症状でなければ hit しない", () => {
+    expect(detectSafetyEmergency("フィルターの掃除方法は？")).toEqual({ hit: false, labels: [] });
   });
 });
 
