@@ -104,6 +104,9 @@ Supabase（本番 DB）と Cloudflare Workers へのデプロイ手順は [docs/
 - Gemini の無料枠では入力がサービス改善に使われるため、画面に「個人情報や機密情報は入力しないでください」と表示している。
 - 本番の DB 接続は、読み取り専用のユーザー（`torise_app`）で Hyperdrive 経由。取説の内容はすべて架空。
 
+## 運用するときに決めること
+安全緊急の範囲（水漏れを含めるかなど）、対象外・記載なしの判定のしきい値、機種の聞き返し、回数制限は、製品の特性や窓口の体制に合わせて運営側が決める項目です。リポジトリの値はデモとしての既定値です。決めるときの観点と、変える場所・確かめ方は [docs/operations.md](docs/operations.md) にまとめています。
+
 ## ドキュメント
 | | |
 | :--- | :--- |
@@ -112,6 +115,7 @@ Supabase（本番 DB）と Cloudflare Workers へのデプロイ手順は [docs/
 | [docs/llm-notes.md](docs/llm-notes.md) | Gemini 無料枠のモデル選定と注意点 |
 | [docs/secrets.md](docs/secrets.md) | シークレット管理（OS キーチェーン × Cloudflare）と、Windows で OpenNext を動かすための設定 |
 | [docs/deploy.md](docs/deploy.md) | 本番デプロイ手順 |
+| [docs/operations.md](docs/operations.md) | 運用ガイド（安全緊急の範囲・しきい値の決め方と、変える場所） |
 | [docs/devlog.md](docs/devlog.md) | 開発ログ（企画から公開までの判断と試行錯誤） |
 
 ## ディレクトリ構成
