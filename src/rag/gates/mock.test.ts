@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EVAL_CASES, EXPECTED } from "@/data/eval-cases";
 import type { RetrievedChunk } from "../types";
-import { detectAppliance, detectSafetyEmergency, keyTerms, MockDecisionGate } from "./mock";
+import { detectAppliance, detectApplianceByNameOrCode, detectSafetyEmergency, keyTerms, MockDecisionGate } from "./mock";
 
 const gate = new MockDecisionGate();
 
@@ -127,5 +127,15 @@ describe("keyTerms", () => {
   it("一般的な家電名は除き、固有のカタカナ語とエラーコードを抜き出す", () => {
     expect(keyTerms("エアコンのエラーコードU04とスマホアプリ")).toEqual(["U04", "スマホアプリ"]);
     expect(keyTerms("Ｈ９８")).toEqual(["H98"]);
+  });
+});
+
+describe("detectApplianceByNameOrCode", () => {
+  it("製品名かエラーコードで 1 つに決まるときだけ返す", () => {
+    expect(detectApplianceByNameOrCode("エラーコードU04の意味は？")).toBe("air_conditioner");
+    expect(detectApplianceByNameOrCode("u04 と出た")).toBe("air_conditioner"); // 小文字も拾う
+    expect(detectApplianceByNameOrCode("電子レンジで解凍")).toBe("microwave");
+    expect(detectApplianceByNameOrCode("洗濯槽のカビ")).toBeUndefined(); // 家電の語だけでは確定しない
+    expect(detectApplianceByNameOrCode("エアコンと洗濯機のお手入れ")).toBeUndefined();
   });
 });

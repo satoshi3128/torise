@@ -12,13 +12,13 @@ import { createGate, detectSafetyEmergency, type DecisionGate, type PostGateResu
 import { generateAnswer, type GenerateResult } from "./generator";
 import { searchManual, type SearchFilter, type SearchResult } from "./retriever";
 import { CLARIFY_MESSAGE, isNotFoundAnswer, NOT_FOUND_MESSAGE, OUT_OF_SCOPE_MESSAGE, SAFETY_MESSAGE } from "./templates";
-import type { ApplianceType, RetrievedChunk } from "./types";
+import { APPLIANCE_TYPES, type ApplianceType, type RetrievedChunk } from "./types";
 
 export type AskMode = "standard" | "jev";
 export type SkippedStep = "search" | "post_gate" | "llm";
 
 /** 聞き返しで提示する家電（UI のボタンの順番） */
-export const CLARIFY_OPTIONS: ApplianceType[] = ["air_conditioner", "microwave", "washing_machine"];
+export const CLARIFY_OPTIONS: readonly ApplianceType[] = APPLIANCE_TYPES;
 
 export type AskManualResponse = {
   answer: string;

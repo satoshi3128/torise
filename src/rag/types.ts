@@ -1,4 +1,6 @@
-export type ApplianceType = "air_conditioner" | "microwave" | "washing_machine";
+/** 対象の家電（唯一の一覧）。API の入力検証や聞き返しの選択肢もこれを使う */
+export const APPLIANCE_TYPES = ["air_conditioner", "microwave", "washing_machine"] as const;
+export type ApplianceType = (typeof APPLIANCE_TYPES)[number];
 
 /**
  * 家電の表示名（唯一の定義）。ゲート・LLM に渡す抜粋と UI の両方で使う。

@@ -146,6 +146,13 @@ describe("askManual (jev)", () => {
     expect(r.metrics.searchMs).toBeNull();
   });
 
+  it("out_of_scope なら、家電が特定できなくても聞き返さない", async () => {
+    const deps = makeDeps({ pre: { decision: "out_of_scope", appliance: { value: "unspecified", confidence: 0.1 } } });
+    const r = await askManual("天気", { mode: "jev" }, deps);
+    expect(r.answer).toBe(OUT_OF_SCOPE_MESSAGE);
+    expect(r.clarify).toBeUndefined();
+  });
+
   it("根拠なし: LLM をスキップして「記載なし」と返す", async () => {
     const deps = makeDeps({ post: { sufficient: false, selectedChunkIds: [] } });
     const r = await askManual("スニーカー", { mode: "jev" }, deps);

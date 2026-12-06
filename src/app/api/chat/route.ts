@@ -7,12 +7,12 @@ import { z } from "zod";
 import { PUBLIC_DEMO_CONFIG } from "@/config";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { askManual } from "@/rag/pipeline";
-import type { ApplianceType } from "@/rag/types";
+import { APPLIANCE_TYPES } from "@/rag/types";
 
 const BodySchema = z.object({
   question: z.string().trim().min(1, "質問を入力してください").max(PUBLIC_DEMO_CONFIG.maxQuestionChars, `質問は${PUBLIC_DEMO_CONFIG.maxQuestionChars}文字以内で入力してください`),
   mode: z.enum(["standard", "jev"]),
-  appliance: z.enum(["air_conditioner", "microwave", "washing_machine"] satisfies ApplianceType[]).optional(),
+  appliance: z.enum(APPLIANCE_TYPES).optional(),
 });
 
 export type ChatErrorCode = "bad_request" | "rate_limited" | "quota_exceeded" | "internal";

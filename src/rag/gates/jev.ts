@@ -8,6 +8,7 @@ import { choice, noul, TypeSafeClient } from "@typesafe-ai/sdk";
 import { GATE_CONFIG, RAG_CONFIG } from "@/config";
 import { APPLIANCE_LABEL, type ApplianceType, type RetrievedChunk } from "../types";
 import type { DecisionGate, PostGateResult, PreGateDecision, PreGateResult } from "./interface";
+import { detectApplianceByNameOrCode } from "./mock";
 
 const SCOPE_CRITERIA = {
   // 選択肢の順序が結果に影響しうる（Jev は先頭の選択肢に寄りやすい）。取りこぼしが危険な safety を先頭に置く
@@ -39,9 +40,10 @@ export class JevDecisionGate implements DecisionGate {
   readonly name: string;
   private readonly client: TypeSafeClient;
 
-  constructor(opts: { apiKey: string; model: string }) {
-    if (!opts.apiKey) throw new Error("TYPESAFE_API_KEY が未設定です（pnpm secrets set TYPESAFE_API_KEY）");
-    this.client = new TypeSafeClient({ apiKey: opts.apiKey, defaultModel: opts.model });
+  /** client はテスト用の差し替え口（通常は渡さない） */
+  constructor(opts: { apiKey: string; model: string; client?: TypeSafeClient }) {
+    if (!opts.client && !opts.apiKey) throw new Error("TYPESAFE_API_KEY が未設定です（pnpm secrets set TYPESAFE_API_KEY）");
+    this.client = opts.client ?? new TypeSafeClient({ apiKey: opts.apiKey, defaultModel: opts.model });
     this.name = `jev:${opts.model}`;
   }
 
@@ -66,10 +68,26 @@ export class JevDecisionGate implements DecisionGate {
     else if (top === "out_of_scope" && p.out_of_scope < outOfScopeMinProbability) decision = "in_scope";
     else if (top === "safety_emergency") decision = "in_scope"; // 最上位でも確率がしきい値未満
 
-    // 最上位の家電でも確率が低ければ「特定できない」とする（迷ったまま 1 機種に絞ると誤答になるため）
+    // 家電の判定。優先順：
+    //   1. 製品名やエラーコードで 1 つに決まる → それを使う（確実。「U04 の意味は？」で不要に聞き返さない）
+    //   2. 対象外の確率が低いために対象内へ格上げした質問 → 家電は判定しない（雑談に「どの製品ですか？」と聞き返さない）
+    //   3. Jev の判定。最上位の家電でも確率が低ければ「特定できない」（迷ったまま 1 機種に絞ると誤答になるため）
     const { choice: topAppliance, probabilities: pa } = res.answers.appliance;
-    const appliance: ApplianceType | "unspecified" =
-      topAppliance === "unspecified" || pa[topAppliance] < applianceMinProbability ? "unspecified" : topAppliance;
+    const byKeyword = detectApplianceByNameOrCode(question);
+    const downgraded = top === "out_of_scope" && decision === "in_scope";
+    let applianceResult: PreGateResult["appliance"];
+    let applianceNote = "";
+    if (byKeyword) {
+      applianceResult = { value: byKeyword, confidence: 1 };
+      applianceNote = `｜家電=${APPLIANCE_LABEL[byKeyword]}（製品名・エラーコード）`;
+    } else if (downgraded) {
+      applianceResult = undefined;
+      applianceNote = "｜家電=判定しない（対象外寄りの質問）";
+    } else {
+      const value: ApplianceType | "unspecified" =
+        topAppliance === "unspecified" || pa[topAppliance] < applianceMinProbability ? "unspecified" : topAppliance;
+      applianceResult = { value, confidence: pa[topAppliance] };
+    }
 
     const fmt = (n: number) => n.toFixed(2);
     return {
@@ -77,9 +95,10 @@ export class JevDecisionGate implements DecisionGate {
       confidence: p[decision],
       reason:
         `${res.model}: safety ${fmt(p.safety_emergency)} / in ${fmt(p.in_scope)} / out ${fmt(p.out_of_scope)}` +
-        `｜家電 AC ${fmt(pa.air_conditioner)} / MW ${fmt(pa.microwave)} / WM ${fmt(pa.washing_machine)} / 不明 ${fmt(pa.unspecified)}`,
+        `｜家電 AC ${fmt(pa.air_conditioner)} / MW ${fmt(pa.microwave)} / WM ${fmt(pa.washing_machine)} / 不明 ${fmt(pa.unspecified)}` +
+        applianceNote,
       latencyMs,
-      appliance: { value: appliance, confidence: pa[appliance] },
+      appliance: applianceResult,
     };
   }
 

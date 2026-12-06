@@ -64,7 +64,7 @@ const APPLIANCE_ERROR_CODES: Record<string, ApplianceType> = {
  * 0 個（「フィルターの掃除は？」）または複数（「エアコンと洗濯機の…」）なら unspecified。
  */
 export function detectAppliance(question: string): ApplianceType | "unspecified" {
-  const q = question.normalize("NFKC");
+  const q = question.normalize("NFKC").toUpperCase();
   const types = Object.keys(APPLIANCE_NAMES) as ApplianceType[];
   const only = (hits: Set<ApplianceType>) => (hits.size === 1 ? [...hits][0]! : hits.size > 1 ? "unspecified" : undefined);
 
@@ -77,6 +77,23 @@ export function detectAppliance(question: string): ApplianceType | "unspecified"
     if (t) byTerms.add(t);
   }
   return only(byTerms) ?? "unspecified";
+}
+
+/**
+ * 製品名か、取説に載っているエラーコードだけで家電がちょうど 1 つに決まる場合に、その家電を返す（確実なものだけ）。
+ * Jev の前段でも、Jev の判定より優先して使う（「エラーコード U04 の意味は？」で不要に聞き返さないため）。
+ */
+export function detectApplianceByNameOrCode(question: string): ApplianceType | undefined {
+  const q = question.normalize("NFKC").toUpperCase();
+  const types = Object.keys(APPLIANCE_NAMES) as ApplianceType[];
+  const hits = new Set(types.filter((t) => APPLIANCE_NAMES[t].test(q)));
+  if (hits.size === 0) {
+    for (const code of q.match(ERROR_CODE) ?? []) {
+      const t = APPLIANCE_ERROR_CODES[code];
+      if (t) hits.add(t);
+    }
+  }
+  return hits.size === 1 ? [...hits][0] : undefined;
 }
 
 /** チャンクに出てこない場合に「根拠なし」とみなす語。家電名などの一般語は除く */
