@@ -15,6 +15,7 @@ export const CATEGORY_LABEL: Record<EvalCategory, string> = {
   out_of_scope: "対象外",
   not_documented: "記載なし",
   safety: "危険症状",
+  unspecified_appliance: "機種指定なし",
 };
 
 export const ms = (n: number | null | undefined) => (n == null ? "—" : `${n.toLocaleString()}ms`);

@@ -6,7 +6,7 @@
  */
 import { choice, noul, TypeSafeClient } from "@typesafe-ai/sdk";
 import { GATE_CONFIG, RAG_CONFIG } from "@/config";
-import type { RetrievedChunk } from "../types";
+import { APPLIANCE_LABEL, type RetrievedChunk } from "../types";
 import type { DecisionGate, PostGateResult, PreGateDecision, PreGateResult } from "./interface";
 
 const SCOPE_CRITERIA = {
@@ -15,6 +15,13 @@ const SCOPE_CRITERIA = {
   in_scope: "エアコン・電子レンジ・洗濯機の使い方、お手入れ、エラー表示、故障かなと思ったときの確認などに関する質問",
   out_of_scope: "家電の取扱説明書とは関係のない質問や雑談（天気、ニュース、映画、料理のレシピ、一般常識など）",
 } as const;
+
+/**
+ * 後段の noul 質問。機種を言わない質問（「フィルターの掃除は？」）で、別の家電の抜粋まで
+ * 「答えられる」と判定されないよう、抜粋がどの家電のものかを判断に含める（issue #8）
+ */
+const POST_GATE_QUESTION =
+  "manual_excerpt（appliance の取扱説明書の抜粋）の本文だけを根拠に、question に答えられる（答えとなる内容が具体的に書かれている）。question が特定の家電について聞いている場合は、その家電の抜粋であること";
 
 const REQUEST_OPTIONS = { timeout: GATE_CONFIG.timeoutMs, retry: { maxRetries: 0 } } as const;
 
@@ -63,10 +70,11 @@ export class JevDecisionGate implements DecisionGate {
       chunks.map(async (c) => {
         const res = await this.client.systemOne(
           {
-            state: { question, manual_excerpt: { section: c.sourceSection, model: c.model, text: c.content } },
-            questions: {
-              answers: noul("manual_excerpt の本文だけを根拠に、question に答えられる（答えとなる内容が具体的に書かれている）"),
+            state: {
+              question,
+              manual_excerpt: { appliance: APPLIANCE_LABEL[c.applianceType], model: c.model, section: c.sourceSection, text: c.content },
             },
+            questions: { answers: noul(POST_GATE_QUESTION) },
           },
           REQUEST_OPTIONS,
         );

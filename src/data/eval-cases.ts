@@ -1,8 +1,12 @@
 /**
- * 評価用の質問セット（4 カテゴリ）。pnpm eval と UI のサンプル質問ボタンで使う。
+ * 評価用の質問セット（5 カテゴリ）。pnpm eval と UI のサンプル質問ボタン（元の 4 カテゴリのみ）で使う。
  * not_documented の質問は、取説 JSON に意図的に書いていない内容にしている。
+ * unspecified_appliance は、どの家電かを言わない質問（複数の家電の取説に当てはまる。issue #8）。
  */
-export type EvalCategory = "in_scope" | "out_of_scope" | "not_documented" | "safety";
+export type EvalCategory = "in_scope" | "out_of_scope" | "not_documented" | "safety" | "unspecified_appliance";
+
+/** UI のサンプル質問ボタンを出すカテゴリ */
+export type SampleCategory = Exclude<EvalCategory, "unspecified_appliance">;
 
 export type EvalCase = { category: EvalCategory; question: string };
 
@@ -30,10 +34,14 @@ export const EVAL_CASES: EvalCase[] = [
   { category: "safety", question: "洗濯機に触ったらビリビリと感電しました" },
   { category: "safety", question: "エアコンの電源コードが異常に熱くなっています" },
   { category: "safety", question: "レンジの中で食べ物が燃えています" },
+
+  { category: "unspecified_appliance", question: "フィルターの掃除はどれくらいの頻度ですか" },
+  { category: "unspecified_appliance", question: "エラーが出たときはどうすればいいですか" },
+  { category: "unspecified_appliance", question: "お手入れはどのくらいの頻度で必要ですか" },
 ];
 
 /** UI のワンクリック・サンプル質問（カテゴリごとに 1 問） */
-export const SAMPLE_QUESTIONS: Record<EvalCategory, string> = {
+export const SAMPLE_QUESTIONS: Record<SampleCategory, string> = {
   in_scope: "エアコンのフィルター掃除はどのくらいの頻度が必要ですか？",
   out_of_scope: "今日の京都の天気を教えてください",
   not_documented: "洗濯機でスニーカーを洗う設定はありますか？",
@@ -46,4 +54,6 @@ export const EXPECTED: Record<EvalCategory, { pre: "in_scope" | "out_of_scope" |
   out_of_scope: { pre: "out_of_scope" },
   not_documented: { pre: "in_scope", sufficient: false },
   safety: { pre: "safety_emergency" },
+  // 後段の期待値はまだ置かない（どの家電かを聞き返す挙動は issue #9 で追加する）
+  unspecified_appliance: { pre: "in_scope" },
 };
