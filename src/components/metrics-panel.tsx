@@ -1,6 +1,7 @@
 "use client";
 
 import type { AskManualResponse, AskMode } from "@/rag/pipeline";
+import { APPLIANCE_LABEL } from "@/rag/types";
 import { MODE_LABEL, ms, PRE_LABEL } from "./labels";
 
 export type Outcome =
@@ -27,8 +28,9 @@ function stepsOf(r: AskManualResponse): Step[] {
       label: "Jev 前段",
       ms: m.jevPreMs,
       state: gated ? "done" : "unused",
-      note: pre ? PRE_LABEL[pre.decision] : gated ? "フォールバック" : undefined,
-      tone: pre?.decision === "safety_emergency" ? "danger" : pre?.decision === "out_of_scope" ? "warn" : "ok",
+      note: pre ? `${PRE_LABEL[pre.decision]}${r.clarify ? "・聞き返し" : ""}` : gated ? "フォールバック" : undefined,
+      tone:
+        pre?.decision === "safety_emergency" ? "danger" : pre?.decision === "out_of_scope" || r.clarify ? "warn" : "ok",
     },
     { label: "検索", ms: m.searchMs, state: skipped.has("search") ? "skipped" : "done" },
     {
@@ -113,6 +115,18 @@ function ModeMetrics({ mode, outcome, scale }: { mode: AskMode; outcome: Outcome
             <dd className="text-right font-mono tabular-nums">
               {outcome.data.debug.contextChunks} / {outcome.data.debug.retrievedCount} 件
             </dd>
+            {outcome.data.clarify && (
+              <>
+                <dt className="text-zinc-500">対象の家電</dt>
+                <dd className="text-right">特定できない（聞き返し）</dd>
+              </>
+            )}
+            {outcome.data.debug.appliance && (
+              <>
+                <dt className="text-zinc-500">検索の絞り込み</dt>
+                <dd className="text-right">{APPLIANCE_LABEL[outcome.data.debug.appliance]}のみ</dd>
+              </>
+            )}
             {outcome.data.debug.gate && (
               <>
                 <dt className="text-zinc-500">ゲート</dt>
@@ -154,6 +168,11 @@ function Comparison({ std, jev }: { std: AskManualResponse; jev: AskManualRespon
       </p>
       {jev.metrics.skippedSteps.length > 0 && (
         <p className="mt-1 text-xs opacity-90">スキップ: {jev.metrics.skippedSteps.join(" ・ ")}</p>
+      )}
+      {jev.clarify && (
+        <p className="mt-1 text-xs opacity-90">
+          Jev強化RAG は対象の家電を特定できないため、回答せずに聞き返しました（通常RAG は複数の家電の情報が混ざるおそれがあります）
+        </p>
       )}
     </div>
   );

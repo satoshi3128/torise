@@ -1,4 +1,4 @@
-import { cosineDistance, desc, sql } from "drizzle-orm";
+import { cosineDistance, desc, eq, sql } from "drizzle-orm";
 import { RAG_CONFIG } from "@/config";
 import { withDb } from "@/db/client";
 import { manualChunks } from "@/db/schema";
@@ -13,7 +13,14 @@ export type SearchResult = {
   dbMs: number;
 };
 
-export async function searchManual(question: string, topK: number = RAG_CONFIG.topK): Promise<SearchResult> {
+/** 検索の絞り込み。applianceType を指定すると、その家電の取説だけから探す */
+export type SearchFilter = { applianceType?: ApplianceType };
+
+export async function searchManual(
+  question: string,
+  topK: number = RAG_CONFIG.topK,
+  filter: SearchFilter = {},
+): Promise<SearchResult> {
   const t0 = performance.now();
   const embedding = await embedQuery(question);
   const t1 = performance.now();
@@ -31,6 +38,7 @@ export async function searchManual(question: string, topK: number = RAG_CONFIG.t
         similarity,
       })
       .from(manualChunks)
+      .where(filter.applianceType ? eq(manualChunks.applianceType, filter.applianceType) : undefined)
       .orderBy(desc(similarity))
       .limit(topK),
   );

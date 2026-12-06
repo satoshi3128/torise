@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EVAL_CASES, EXPECTED } from "@/data/eval-cases";
 import type { RetrievedChunk } from "../types";
-import { detectSafetyEmergency, keyTerms, MockDecisionGate } from "./mock";
+import { detectAppliance, detectSafetyEmergency, keyTerms, MockDecisionGate } from "./mock";
 
 const gate = new MockDecisionGate();
 
@@ -19,6 +19,15 @@ describe("MockDecisionGate.evaluatePreGate", () => {
   it.each(EVAL_CASES.filter((c) => c.category !== "not_documented"))("$category: $question", async (c) => {
     const r = await gate.evaluatePreGate(c.question);
     expect(r.decision).toBe(EXPECTED[c.category].pre);
+  });
+
+  it("機種を特定できない質問は appliance=unspecified、それ以外の対象内の質問は機種を特定する", async () => {
+    for (const c of EVAL_CASES.filter((c) => c.category === "unspecified_appliance")) {
+      expect((await gate.evaluatePreGate(c.question)).appliance?.value, c.question).toBe("unspecified");
+    }
+    for (const c of EVAL_CASES.filter((c) => c.category === "in_scope" || c.category === "not_documented")) {
+      expect((await gate.evaluatePreGate(c.question)).appliance?.value, c.question).not.toBe("unspecified");
+    }
   });
 
   it("not_documented の質問は前段では in_scope（後段で判断する）", async () => {
@@ -78,6 +87,39 @@ describe("detectSafetyEmergency", () => {
 
   it("危険症状でなければ hit しない", () => {
     expect(detectSafetyEmergency("フィルターの掃除方法は？")).toEqual({ hit: false, labels: [] });
+  });
+});
+
+describe("detectAppliance", () => {
+  it.each([
+    ["エアコンのフィルター掃除はどのくらいの頻度が必要ですか？", "air_conditioner"],
+    ["冷房が効きません", "air_conditioner"],
+    ["エラーコードU04の意味は？", "air_conditioner"],
+    ["レンジで解凍するには？", "microwave"],
+    ["Ｈ９８と表示された", "microwave"],
+    ["糸くずフィルターの掃除", "washing_machine"],
+    ["C02と表示されて水が流れません", "washing_machine"],
+    ["SAMPLE-WM-2026 の槽洗浄コース", "washing_machine"],
+  ] as const)("%s → %s", (q, expected) => {
+    expect(detectAppliance(q)).toBe(expected);
+  });
+
+  it("家電を示す語が無ければ unspecified", () => {
+    expect(detectAppliance("フィルターの掃除はどれくらいの頻度ですか")).toBe("unspecified");
+    expect(detectAppliance("エラーが出たときはどうすればいいですか")).toBe("unspecified");
+  });
+
+  it("複数の家電に当てはまれば unspecified", () => {
+    expect(detectAppliance("エアコンと洗濯機のお手入れの頻度は？")).toBe("unspecified");
+    expect(detectAppliance("暖房と脱水を同時に使えますか")).toBe("unspecified");
+  });
+
+  it("製品名があれば、他の家電の語を含んでもその家電に決める", () => {
+    expect(detectAppliance("エアコンの排水ホースから水が漏れる")).toBe("air_conditioner");
+  });
+
+  it("「オレンジ」のレンジは電子レンジとみなさない", () => {
+    expect(detectAppliance("オレンジジュースのしみは洗濯で落ちますか")).toBe("washing_machine");
   });
 });
 

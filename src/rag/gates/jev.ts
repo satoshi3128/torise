@@ -1,12 +1,12 @@
 /**
  * Jev (TypeSafe AI) を使う判断ゲート。仕様は docs/jev-notes.md
- *   前段: choice 質問 1 つで safety_emergency / in_scope / out_of_scope を判定
+ *   前段: 1 リクエストに choice 質問を 2 つ入れて、safety_emergency / in_scope / out_of_scope と、対象の家電を判定
  *   後段: チャンクごとに noul 質問（「このチャンクに答えが書かれているか」）を並列に投げる
  *         Jev は間接参照が苦手なので、チャンクを番号で参照させず、1 リクエストに 1 チャンクだけを渡す
  */
 import { choice, noul, TypeSafeClient } from "@typesafe-ai/sdk";
 import { GATE_CONFIG, RAG_CONFIG } from "@/config";
-import { APPLIANCE_LABEL, type RetrievedChunk } from "../types";
+import { APPLIANCE_LABEL, type ApplianceType, type RetrievedChunk } from "../types";
 import type { DecisionGate, PostGateResult, PreGateDecision, PreGateResult } from "./interface";
 
 const SCOPE_CRITERIA = {
@@ -24,6 +24,14 @@ const SCOPE_CRITERIA = {
  */
 const POST_GATE_QUESTION =
   "manual_excerpt（appliance の取扱説明書の抜粋）の本文だけを根拠に、question に答えられる（答えとなる内容が具体的に書かれている）。question が特定の家電について聞いている場合は、その家電の抜粋であること";
+
+// 対象の家電。どれか 1 つに決められない質問（「フィルターの掃除は？」など）は unspecified にして、パイプラインが聞き返す
+const APPLIANCE_CRITERIA = {
+  air_conditioner: "エアコン（冷房・暖房・除湿、室内機・室外機、リモコン、エアフィルター）",
+  microwave: "電子レンジ（あたため・解凍、庫内、容器）",
+  washing_machine: "洗濯機（洗濯・脱水、洗濯槽、糸くずフィルター、洗剤）",
+  unspecified: "どの家電についての質問か特定できない、または複数の家電に当てはまる",
+} as const;
 
 const REQUEST_OPTIONS = { timeout: GATE_CONFIG.timeoutMs, retry: { maxRetries: 0 } } as const;
 
@@ -44,25 +52,34 @@ export class JevDecisionGate implements DecisionGate {
         state: question,
         questions: {
           scope: choice("家電の取扱説明書チャットボットに届いたこのメッセージを分類してください", SCOPE_CRITERIA),
+          appliance: choice("この質問が対象としている家電", APPLIANCE_CRITERIA),
         },
       },
       REQUEST_OPTIONS,
     );
     const latencyMs = Math.round(performance.now() - t);
     const { choice: top, probabilities: p } = res.answers.scope;
-    const { safetyMinProbability, outOfScopeMinProbability } = GATE_CONFIG.pre;
+    const { safetyMinProbability, outOfScopeMinProbability, applianceMinProbability } = GATE_CONFIG.pre;
 
     let decision: PreGateDecision = top;
     if (p.safety_emergency >= safetyMinProbability) decision = "safety_emergency";
     else if (top === "out_of_scope" && p.out_of_scope < outOfScopeMinProbability) decision = "in_scope";
     else if (top === "safety_emergency") decision = "in_scope"; // 最上位でも確率がしきい値未満
 
+    // 最上位の家電でも確率が低ければ「特定できない」とする（迷ったまま 1 機種に絞ると誤答になるため）
+    const { choice: topAppliance, probabilities: pa } = res.answers.appliance;
+    const appliance: ApplianceType | "unspecified" =
+      topAppliance === "unspecified" || pa[topAppliance] < applianceMinProbability ? "unspecified" : topAppliance;
+
     const fmt = (n: number) => n.toFixed(2);
     return {
       decision,
       confidence: p[decision],
-      reason: `${res.model}: safety ${fmt(p.safety_emergency)} / in ${fmt(p.in_scope)} / out ${fmt(p.out_of_scope)}`,
+      reason:
+        `${res.model}: safety ${fmt(p.safety_emergency)} / in ${fmt(p.in_scope)} / out ${fmt(p.out_of_scope)}` +
+        `｜家電 AC ${fmt(pa.air_conditioner)} / MW ${fmt(pa.microwave)} / WM ${fmt(pa.washing_machine)} / 不明 ${fmt(pa.unspecified)}`,
       latencyMs,
+      appliance: { value: appliance, confidence: pa[appliance] },
     };
   }
 

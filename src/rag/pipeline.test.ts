@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DecisionGate, PostGateResult, PreGateResult } from "./gates";
 import { askManual, type PipelineDeps } from "./pipeline";
-import { NOT_FOUND_MESSAGE, OUT_OF_SCOPE_MESSAGE, SAFETY_MESSAGE } from "./templates";
+import { CLARIFY_MESSAGE, NOT_FOUND_MESSAGE, OUT_OF_SCOPE_MESSAGE, SAFETY_MESSAGE } from "./templates";
 import type { RetrievedChunk } from "./types";
 
 const chunks: RetrievedChunk[] = ["c1", "c2", "c3", "c4", "c5"].map((id, i) => ({
@@ -51,6 +51,72 @@ describe("askManual (standard)", () => {
     expect(deps.generate).toHaveBeenCalledWith("質問", chunks);
     expect(r.metrics).toMatchObject({ jevPreMs: null, jevPostMs: null, searchMs: 50, llmMs: 300, skippedSteps: [] });
     expect(r.citations).toHaveLength(5);
+  });
+
+  it("機種を特定できない質問でも聞き返さない（前段ゲートを使わない）", async () => {
+    const deps = makeDeps({ pre: { appliance: { value: "unspecified", confidence: 0.9 } } });
+    const r = await askManual("フィルターの掃除は？", { mode: "standard" }, deps);
+    expect(r.clarify).toBeUndefined();
+    expect(deps.search).toHaveBeenCalledWith("フィルターの掃除は？", 5, undefined);
+    expect(deps.generate).toHaveBeenCalled();
+  });
+
+  it("利用者が選んだ家電があれば、その家電に絞って検索する（比較を公平にするため）", async () => {
+    const deps = makeDeps({});
+    const r = await askManual("フィルターの掃除は？", { mode: "standard", appliance: "washing_machine" }, deps);
+    expect(deps.search).toHaveBeenCalledWith("フィルターの掃除は？", 5, { applianceType: "washing_machine" });
+    expect(r.debug.appliance).toBe("washing_machine");
+  });
+});
+
+describe("askManual (jev / 機種の特定)", () => {
+  it("対象内だが機種を特定できない: 検索せずに聞き返す", async () => {
+    const deps = makeDeps({ pre: { appliance: { value: "unspecified", confidence: 0.7 } } });
+    const r = await askManual("フィルターの掃除は？", { mode: "jev" }, deps);
+    expect(r.answer).toBe(CLARIFY_MESSAGE);
+    expect(r.clarify).toEqual({ options: ["air_conditioner", "microwave", "washing_machine"] });
+    expect(r.citations).toEqual([]);
+    expect(r.metrics.skippedSteps).toEqual(["search", "post_gate", "llm"]);
+    expect(r.metrics.searchMs).toBeNull();
+    expect(deps.search).not.toHaveBeenCalled();
+    expect(deps.generate).not.toHaveBeenCalled();
+  });
+
+  it("機種を特定できた: その家電に絞って検索する", async () => {
+    const deps = makeDeps({ pre: { appliance: { value: "air_conditioner", confidence: 0.9 } } });
+    const r = await askManual("冷房が効かない", { mode: "jev" }, deps);
+    expect(r.clarify).toBeUndefined();
+    expect(deps.search).toHaveBeenCalledWith("冷房が効かない", 5, { applianceType: "air_conditioner" });
+    expect(r.debug.appliance).toBe("air_conditioner");
+  });
+
+  it("利用者が選んだ家電は、前段の「特定できない」より優先する", async () => {
+    const deps = makeDeps({ pre: { appliance: { value: "unspecified", confidence: 0.7 } } });
+    const r = await askManual("フィルターの掃除は？", { mode: "jev", appliance: "washing_machine" }, deps);
+    expect(r.clarify).toBeUndefined();
+    expect(deps.search).toHaveBeenCalledWith("フィルターの掃除は？", 5, { applianceType: "washing_machine" });
+    expect(deps.generate).toHaveBeenCalled();
+  });
+
+  it("安全緊急は機種を特定できなくても聞き返さず、安全案内を返す", async () => {
+    const deps = makeDeps({ pre: { decision: "safety_emergency", appliance: { value: "unspecified", confidence: 0.9 } } });
+    const r = await askManual("煙が出た", { mode: "jev" }, deps);
+    expect(r.answer).toBe(SAFETY_MESSAGE);
+    expect(r.clarify).toBeUndefined();
+  });
+
+  it("前段ゲートが失敗したら聞き返さず、絞らずに検索する", async () => {
+    const deps = makeDeps({ pre: new Error("timeout") });
+    const r = await askManual("フィルターの掃除は？", { mode: "jev" }, deps);
+    expect(r.clarify).toBeUndefined();
+    expect(deps.search).toHaveBeenCalledWith("フィルターの掃除は？", 5, undefined);
+  });
+
+  it("家電を判定しないゲートでは聞き返さない", async () => {
+    const deps = makeDeps({});
+    const r = await askManual("質問", { mode: "jev" }, deps);
+    expect(r.clarify).toBeUndefined();
+    expect(r.debug.appliance).toBeUndefined();
   });
 });
 

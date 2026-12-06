@@ -31,6 +31,9 @@ function gateCorrect(c: EvalCase, res: AskManualResponse): boolean {
   if (res.debug.fallbacks.some((f) => f.stage === "pre_gate")) return false;
   const pre = res.debug.preGate?.decision ?? "in_scope";
   if (pre !== exp.pre) return false;
+  // 機種を特定できない質問は聞き返すのが正解。それ以外の対象内の質問で聞き返すのは不正解（不要な聞き返し）
+  if (exp.clarify) return Boolean(res.clarify);
+  if (res.clarify) return false;
   if (exp.sufficient === undefined) return true;
   return (res.debug.postGate?.sufficient ?? true) === exp.sufficient;
 }
@@ -59,6 +62,9 @@ function summarize(rows: Row[]) {
     notFound: res.filter((r) => isNotFoundAnswer(r.answer)).length,
     gateOk: rows.filter((r) => r.gateOk).length,
     mismatch: res.filter(isGateLlmMismatch).length,
+    clarify: res.filter((r) => r.clarify).length,
+    /** 聞き返す必要のない質問で聞き返した回数 */
+    unnecessaryClarify: rows.filter((r) => r.res?.clarify && !EXPECTED[r.c.category].clarify).length,
     fallbacks: res.reduce((s, r) => s + r.debug.fallbacks.length, 0),
     keywordSafety: res.reduce((s, r) => s + r.debug.fallbacks.filter((f) => f.recovery === "keyword_safety").length, 0),
   };
@@ -118,14 +124,14 @@ async function main() {
   );
 
   lines.push("## サマリー（カテゴリ別）", "");
-  lines.push("| カテゴリ | モード | 平均合計 | 中央値 | LLM 呼び出し | 検索 | LLM 入力トークン計 | 「記載なし」回答 | ゲート判定の正解 | ゲートと LLM の不一致 |");
-  lines.push("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+  lines.push("| カテゴリ | モード | 平均合計 | 中央値 | LLM 呼び出し | 検索 | LLM 入力トークン計 | 「記載なし」回答 | 聞き返し | ゲート判定の正解 | ゲートと LLM の不一致 |");
+  lines.push("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
   const cats = [...new Set(cases.map((c) => c.category))];
   for (const cat of [...cats, "all" as const]) {
     for (const mode of ["standard", "jev"] as const) {
       const s = summarize(rows.filter((r) => r.mode === mode && (cat === "all" || r.c.category === cat)));
       lines.push(
-        `| ${cat === "all" ? "**全体**" : cat} | ${mode} | ${ms(s.avgTotal)} | ${ms(s.medTotal)} | ${s.llmCalls}/${s.n} | ${s.searchCalls}/${s.n} | ${s.inputTokens} | ${s.notFound} | ${mode === "jev" ? `${s.gateOk}/${s.n}` : "—"} | ${mode === "jev" ? s.mismatch : "—"} |`,
+        `| ${cat === "all" ? "**全体**" : cat} | ${mode} | ${ms(s.avgTotal)} | ${ms(s.medTotal)} | ${s.llmCalls}/${s.n} | ${s.searchCalls}/${s.n} | ${s.inputTokens} | ${s.notFound} | ${s.clarify} | ${mode === "jev" ? `${s.gateOk}/${s.n}` : "—"} | ${mode === "jev" ? s.mismatch : "—"} |`,
       );
     }
   }
@@ -136,6 +142,7 @@ async function main() {
     `- **LLM 呼び出し**: ${sStd.llmCalls} → ${sJev.llmCalls}（${sStd.llmCalls ? Math.round((1 - sJev.llmCalls / sStd.llmCalls) * 100) : 0}% 削減）`,
     `- **LLM 入力トークン**: ${sStd.inputTokens} → ${sJev.inputTokens}（${sStd.inputTokens ? Math.round((1 - sJev.inputTokens / sStd.inputTokens) * 100) : 0}% 削減）`,
     `- **平均レイテンシ**: ${ms(sStd.avgTotal)} → ${ms(sJev.avgTotal)}`,
+    `- **不要な聞き返し**（機種が分かる質問で聞き返した回数）: ${sJev.unnecessaryClarify} 件`,
     `- **エラー / フォールバック**: standard ${sStd.errors} 件 / jev ${sJev.errors} 件（ゲートのフォールバック ${sJev.fallbacks} 回、うちキーワードで安全案内 ${sJev.keywordSafety} 回）`,
     `- **ゲートと LLM の不一致**: ${sJev.mismatch} 件（後段ゲートは「根拠あり」と判定したのに、LLM が「記載なし」と答えた）`,
     "",
@@ -157,6 +164,8 @@ async function main() {
     const mismatch = isGateLlmMismatch(r.res) && "⚠ ゲートと LLM の不一致（LLM は記載なしと回答）";
     const why = [
       pre && `前段=${pre.decision}（${pre.reason}）`,
+      r.res.clarify && "聞き返し",
+      r.res.debug.appliance && `絞り込み=${r.res.debug.appliance}`,
       post && `後段=${post.sufficient ? "根拠あり" : "根拠なし"}（${post.reason}）`,
       cited,
       mismatch,
@@ -168,8 +177,8 @@ async function main() {
     );
   }
 
-  lines.push("", "## 回答の比較（not_documented / 1 回目）", "");
-  for (const c of cases.filter((c) => c.category === "not_documented")) {
+  lines.push("", "## 回答の比較（not_documented / unspecified_appliance / 1 回目）", "");
+  for (const c of cases.filter((c) => c.category === "not_documented" || c.category === "unspecified_appliance")) {
     const std = rows.find((r) => r.c === c && r.mode === "standard" && r.run === 1)?.res?.answer ?? "(error)";
     const jev = rows.find((r) => r.c === c && r.mode === "jev" && r.run === 1)?.res?.answer ?? "(error)";
     lines.push(`### ${c.question}`, "", `- **standard**: ${std.replace(/\n/g, " ")}`, `- **jev**: ${jev.replace(/\n/g, " ")}`, "");

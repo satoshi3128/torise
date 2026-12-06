@@ -2,23 +2,30 @@
  * askManual(): UI と CLI から呼ぶ唯一の入り口。
  *   mode "standard": 検索 → LLM 生成を常に実行する（比較の基準）
  *   mode "jev"     : 前段ゲート → 検索 → 後段ゲート → LLM 生成。ゲートの判定で不要なステップを飛ばす
+ *                    前段で対象の家電を特定できなければ、検索せずに聞き返す（clarify）。特定できればその家電に絞って検索する
+ *   options.appliance: 利用者が聞き返しのボタンで選んだ家電。両モードとも、この家電に絞って検索する（比較を公平にするため）
  * ゲートが失敗（タイムアウトや API エラー）したときは通常 RAG と同じ動きにフォールバックし、debug.fallbacks に記録する。
  * ただし前段の失敗時も、危険症状のキーワードを含む質問は LLM に渡さず、決まった安全案内を返す。
  */
 import { RAG_CONFIG } from "@/config";
 import { createGate, detectSafetyEmergency, type DecisionGate, type PostGateResult, type PreGateResult } from "./gates";
 import { generateAnswer, type GenerateResult } from "./generator";
-import { searchManual, type SearchResult } from "./retriever";
-import { isNotFoundAnswer, NOT_FOUND_MESSAGE, OUT_OF_SCOPE_MESSAGE, SAFETY_MESSAGE } from "./templates";
+import { searchManual, type SearchFilter, type SearchResult } from "./retriever";
+import { CLARIFY_MESSAGE, isNotFoundAnswer, NOT_FOUND_MESSAGE, OUT_OF_SCOPE_MESSAGE, SAFETY_MESSAGE } from "./templates";
 import type { ApplianceType, RetrievedChunk } from "./types";
 
 export type AskMode = "standard" | "jev";
 export type SkippedStep = "search" | "post_gate" | "llm";
 
+/** 聞き返しで提示する家電（UI のボタンの順番） */
+export const CLARIFY_OPTIONS: ApplianceType[] = ["air_conditioner", "microwave", "washing_machine"];
+
 export type AskManualResponse = {
   answer: string;
   mode: AskMode;
   citations: Array<{ chunkId: string; applianceType: ApplianceType; model: string; sourceSection: string }>;
+  /** 対象の家電を特定できず聞き返したとき（jev のみ）。options から選んで同じ質問を送り直す */
+  clarify?: { options: ApplianceType[] };
   metrics: {
     jevPreMs: number | null;
     searchMs: number | null;
@@ -31,6 +38,8 @@ export type AskManualResponse = {
     gate?: string;
     preGate?: PreGateResult;
     postGate?: PostGateResult;
+    /** 検索を絞り込んだ家電（利用者の選択、または前段の判定） */
+    appliance?: ApplianceType;
     retrievedCount: number;
     /** LLM に渡したチャンク数と入力トークン数（コスト比較用） */
     contextChunks: number;
@@ -42,7 +51,7 @@ export type AskManualResponse = {
 
 export type PipelineDeps = {
   gate: DecisionGate;
-  search: (question: string, topK: number) => Promise<SearchResult>;
+  search: (question: string, topK: number, filter?: SearchFilter) => Promise<SearchResult>;
   generate: (question: string, chunks: RetrievedChunk[]) => Promise<GenerateResult>;
 };
 
@@ -65,7 +74,7 @@ function errorMessage(e: unknown): string {
 
 export async function askManual(
   question: string,
-  options: { mode: AskMode },
+  options: { mode: AskMode; appliance?: ApplianceType },
   deps: Partial<PipelineDeps> = {},
 ): Promise<AskManualResponse> {
   // テストでは 3 つとも差し替える。足りない分だけ既定の実装（DB / Gemini / GATE_IMPL のゲート）を使う
@@ -91,9 +100,13 @@ export async function askManual(
   const useGate = options.mode === "jev";
   if (useGate) debug.gate = d.gate.name;
 
-  const finish = (answer: string, citations: AskManualResponse["citations"]): AskManualResponse => {
+  const finish = (
+    answer: string,
+    citations: AskManualResponse["citations"],
+    extra: Pick<AskManualResponse, "clarify"> = {},
+  ): AskManualResponse => {
     metrics.totalMs = total();
-    return { answer, mode: options.mode, citations, metrics, debug };
+    return { answer, mode: options.mode, citations, ...extra, metrics, debug };
   };
 
   // 1. 前段ゲート
@@ -129,8 +142,21 @@ export async function askManual(
     }
   }
 
+  // 1.5 対象の家電（利用者の選択 > 前段の判定）。前段が「特定できない」と判定したら聞き返す。
+  //     前段が失敗したとき・家電を判定しないゲートのときは、聞き返さずに絞らず検索する
+  let appliance = options.appliance;
+  const detected = useGate ? debug.preGate?.appliance : undefined;
+  if (!appliance && detected) {
+    if (detected.value === "unspecified") {
+      metrics.skippedSteps = ["search", "post_gate", "llm"];
+      return finish(CLARIFY_MESSAGE, [], { clarify: { options: [...CLARIFY_OPTIONS] } });
+    }
+    appliance = detected.value;
+  }
+  debug.appliance = appliance;
+
   // 2. ベクトル検索
-  const search = await d.search(question, RAG_CONFIG.topK);
+  const search = await d.search(question, RAG_CONFIG.topK, appliance ? { applianceType: appliance } : undefined);
   metrics.searchMs = search.searchMs;
   debug.retrievedCount = search.chunks.length;
 

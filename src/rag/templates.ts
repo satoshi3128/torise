@@ -23,3 +23,7 @@ export const NOT_FOUND_MESSAGE = `取扱説明書に該当する記載があり�
 export function isNotFoundAnswer(answer: string): boolean {
   return answer.trim().startsWith(NOT_FOUND_MESSAGE);
 }
+
+/** 対象の家電を特定できない質問への聞き返し（UI は家電を選ぶボタンを添える） */
+export const CLARIFY_MESSAGE =
+  "どの製品についてのご質問ですか？下のボタンから選ぶか、製品名（エアコン・電子レンジ・洗濯機）を含めてもう一度質問してください。";
