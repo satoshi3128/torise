@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ChatErrorBody } from "@/app/api/chat/route";
-import type { EvalCategory } from "@/data/eval-cases";
+import type { SampleCategory } from "@/data/eval-cases";
 import type { AskManualResponse, AskMode } from "@/rag/pipeline";
 import { CATEGORY_LABEL, MODE_LABEL, ms } from "./labels";
 import { MetricsPanel, type Outcome } from "./metrics-panel";
@@ -16,7 +16,7 @@ const VIEW_OPTIONS: Array<{ value: ViewMode; label: string }> = [
   { value: "compare", label: "比較" },
 ];
 
-const CATEGORY_STYLE: Record<EvalCategory, string> = {
+const CATEGORY_STYLE: Record<SampleCategory, string> = {
   in_scope: "border-sky-200 hover:bg-sky-50 dark:border-sky-900 dark:hover:bg-sky-950",
   out_of_scope: "border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900",
   not_documented: "border-amber-200 hover:bg-amber-50 dark:border-amber-900 dark:hover:bg-amber-950",
@@ -88,7 +88,7 @@ function AnswerBlock({ mode, outcome, compact }: { mode: AskMode; outcome: Outco
   );
 }
 
-export function ChatApp({ samples, maxChars }: { samples: Record<EvalCategory, string>; maxChars: number }) {
+export function ChatApp({ samples, maxChars }: { samples: Record<SampleCategory, string>; maxChars: number }) {
   const [view, setView] = useState<ViewMode>("compare");
   const [input, setInput] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -173,7 +173,7 @@ export function ChatApp({ samples, maxChars }: { samples: Record<EvalCategory, s
         <div className="space-y-3 border-t border-zinc-200 p-4 dark:border-zinc-800">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-medium text-zinc-500">サンプル質問</span>
-            {(Object.keys(samples) as EvalCategory[]).map((cat) => (
+            {(Object.keys(samples) as SampleCategory[]).map((cat) => (
               <button
                 key={cat}
                 type="button"

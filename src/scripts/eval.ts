@@ -1,5 +1,5 @@
 /**
- * 4 カテゴリの質問を通常 RAG と Jev 強化 RAG で実行し、挙動・レイテンシ・コストを比べる。
+ * 5 カテゴリの質問を通常 RAG と Jev 強化 RAG で実行し、挙動・レイテンシ・コストを比べる。
  *   pnpm eval [--gate mock|jev] [--runs N] [--rpm 12] [--category in_scope,...] [--out docs/eval-result.md]
  * 無料枠の LLM を消費するので、--runs の既定は 1。
  * Gemini 無料枠の生成には 1 分あたりの上限がある（gemini-3.5-flash-lite は 15 RPM、実測）。
@@ -15,7 +15,8 @@ import { createGate } from "@/rag/gates";
 import { generateAnswer } from "@/rag/generator";
 import { askManual, type AskManualResponse, type AskMode } from "@/rag/pipeline";
 import { searchManual } from "@/rag/retriever";
-import { NOT_FOUND_MESSAGE } from "@/rag/templates";
+import { isNotFoundAnswer } from "@/rag/templates";
+import { citedAppliances, isGateLlmMismatch } from "./eval-metrics";
 
 type Row = { c: EvalCase; mode: AskMode; run: number; res?: AskManualResponse; error?: string; gateOk?: boolean };
 
@@ -55,8 +56,9 @@ function summarize(rows: Row[]) {
     searchCalls: res.filter((r) => r.metrics.searchMs != null).length,
     inputTokens: res.reduce((s, r) => s + (r.debug.llmInputTokens ?? 0), 0),
     contextChunks: res.reduce((s, r) => s + r.debug.contextChunks, 0),
-    notFound: res.filter((r) => r.answer.includes(NOT_FOUND_MESSAGE)).length,
+    notFound: res.filter((r) => isNotFoundAnswer(r.answer)).length,
     gateOk: rows.filter((r) => r.gateOk).length,
+    mismatch: res.filter(isGateLlmMismatch).length,
     fallbacks: res.reduce((s, r) => s + r.debug.fallbacks.length, 0),
     keywordSafety: res.reduce((s, r) => s + r.debug.fallbacks.filter((f) => f.recovery === "keyword_safety").length, 0),
   };
@@ -97,8 +99,9 @@ async function main() {
         rows.push(row);
         const m = row.res?.metrics;
         const flag = mode === "jev" ? (row.gateOk ? "✓" : "✗") : " ";
+        const mismatch = row.res && isGateLlmMismatch(row.res) ? "  ⚠ ゲートと LLM の不一致" : "";
         console.log(
-          `${flag} [${c.category.padEnd(14)}] ${mode.padEnd(8)} ${row.error ? `ERROR ${row.error}` : `${ms(m?.totalMs).padStart(7)} skip=[${m?.skippedSteps.join(",")}]`}  « ${c.question} »`,
+          `${flag} [${c.category.padEnd(21)}] ${mode.padEnd(8)} ${row.error ? `ERROR ${row.error}` : `${ms(m?.totalMs).padStart(7)} skip=[${m?.skippedSteps.join(",")}]`}  « ${c.question} »${mismatch}`,
         );
       }
     }
@@ -115,14 +118,14 @@ async function main() {
   );
 
   lines.push("## サマリー（カテゴリ別）", "");
-  lines.push("| カテゴリ | モード | 平均合計 | 中央値 | LLM 呼び出し | 検索 | LLM 入力トークン計 | 「記載なし」回答 | ゲート判定の正解 |");
-  lines.push("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+  lines.push("| カテゴリ | モード | 平均合計 | 中央値 | LLM 呼び出し | 検索 | LLM 入力トークン計 | 「記載なし」回答 | ゲート判定の正解 | ゲートと LLM の不一致 |");
+  lines.push("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
   const cats = [...new Set(cases.map((c) => c.category))];
   for (const cat of [...cats, "all" as const]) {
     for (const mode of ["standard", "jev"] as const) {
       const s = summarize(rows.filter((r) => r.mode === mode && (cat === "all" || r.c.category === cat)));
       lines.push(
-        `| ${cat === "all" ? "**全体**" : cat} | ${mode} | ${ms(s.avgTotal)} | ${ms(s.medTotal)} | ${s.llmCalls}/${s.n} | ${s.searchCalls}/${s.n} | ${s.inputTokens} | ${s.notFound} | ${mode === "jev" ? `${s.gateOk}/${s.n}` : "—"} |`,
+        `| ${cat === "all" ? "**全体**" : cat} | ${mode} | ${ms(s.avgTotal)} | ${ms(s.medTotal)} | ${s.llmCalls}/${s.n} | ${s.searchCalls}/${s.n} | ${s.inputTokens} | ${s.notFound} | ${mode === "jev" ? `${s.gateOk}/${s.n}` : "—"} | ${mode === "jev" ? s.mismatch : "—"} |`,
       );
     }
   }
@@ -134,6 +137,7 @@ async function main() {
     `- **LLM 入力トークン**: ${sStd.inputTokens} → ${sJev.inputTokens}（${sStd.inputTokens ? Math.round((1 - sJev.inputTokens / sStd.inputTokens) * 100) : 0}% 削減）`,
     `- **平均レイテンシ**: ${ms(sStd.avgTotal)} → ${ms(sJev.avgTotal)}`,
     `- **エラー / フォールバック**: standard ${sStd.errors} 件 / jev ${sJev.errors} 件（ゲートのフォールバック ${sJev.fallbacks} 回、うちキーワードで安全案内 ${sJev.keywordSafety} 回）`,
+    `- **ゲートと LLM の不一致**: ${sJev.mismatch} 件（後段ゲートは「根拠あり」と判定したのに、LLM が「記載なし」と答えた）`,
     "",
   );
 
@@ -149,7 +153,14 @@ async function main() {
     const sk = new Set(m.skippedSteps);
     const pre = r.res.debug.preGate;
     const post = r.res.debug.postGate;
-    const why = [pre && `前段=${pre.decision}（${pre.reason}）`, post && `後段=${post.sufficient ? "根拠あり" : "根拠なし"}（${post.reason}）`]
+    const cited = r.c.category === "unspecified_appliance" && `引用元=${citedAppliances(r.res).join("・") || "なし"}`;
+    const mismatch = isGateLlmMismatch(r.res) && "⚠ ゲートと LLM の不一致（LLM は記載なしと回答）";
+    const why = [
+      pre && `前段=${pre.decision}（${pre.reason}）`,
+      post && `後段=${post.sufficient ? "根拠あり" : "根拠なし"}（${post.reason}）`,
+      cited,
+      mismatch,
+    ]
       .filter(Boolean)
       .join("<br>");
     lines.push(
@@ -164,10 +175,25 @@ async function main() {
     lines.push(`### ${c.question}`, "", `- **standard**: ${std.replace(/\n/g, " ")}`, `- **jev**: ${jev.replace(/\n/g, " ")}`, "");
   }
 
+  // 機種を言わない質問：複数の家電の抜粋が混ざっていないか、回答が家電名を明記しているかを見る（issue #8）
+  const unspecified = cases.filter((c) => c.category === "unspecified_appliance");
+  if (unspecified.length) {
+    lines.push("## 回答の比較（unspecified_appliance / 1 回目）", "");
+    for (const c of unspecified) {
+      lines.push(`### ${c.question}`, "");
+      for (const mode of ["standard", "jev"] as const) {
+        const res = rows.find((r) => r.c === c && r.mode === mode && r.run === 1)?.res;
+        const cited = res ? `（引用元: ${citedAppliances(res).join("・") || "なし"}）` : "";
+        lines.push(`- **${mode}**${cited}: ${(res?.answer ?? "(error)").replace(/\n/g, " ")}`);
+      }
+      lines.push("");
+    }
+  }
+
   mkdirSync(path.dirname(out), { recursive: true });
   writeFileSync(out, lines.join("\n") + "\n", "utf8");
   console.log(`\nLLM calls ${sStd.llmCalls} → ${sJev.llmCalls}, input tokens ${sStd.inputTokens} → ${sJev.inputTokens}, avg ${ms(sStd.avgTotal)} → ${ms(sJev.avgTotal)}`);
-  console.log(`gate accuracy ${sJev.gateOk}/${sJev.n}  →  report: ${out}`);
+  console.log(`gate accuracy ${sJev.gateOk}/${sJev.n}, gate/LLM mismatch ${sJev.mismatch}  →  report: ${out}`);
   await getPool().end();
 }
 

@@ -129,6 +129,12 @@ describe("askManual (jev)", () => {
     expect(r.debug.contextChunks).toBe(3);
   });
 
+  it("一部の家電にだけ「記載なし」と書いた回答では、出典を残す", async () => {
+    const deps = makeDeps({ answer: `エアコン：2 週間に 1 回です。洗濯機：${NOT_FOUND_MESSAGE}` });
+    const r = await askManual("質問", { mode: "jev" }, deps);
+    expect(r.citations.length).toBeGreaterThan(0);
+  });
+
   it("LLM が「記載なし」と答えたら出典は付けない", async () => {
     const deps = makeDeps({ answer: NOT_FOUND_MESSAGE });
     const r = await askManual("質問", { mode: "jev" }, deps);

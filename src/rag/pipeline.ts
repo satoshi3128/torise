@@ -9,7 +9,7 @@ import { RAG_CONFIG } from "@/config";
 import { createGate, detectSafetyEmergency, type DecisionGate, type PostGateResult, type PreGateResult } from "./gates";
 import { generateAnswer, type GenerateResult } from "./generator";
 import { searchManual, type SearchResult } from "./retriever";
-import { NOT_FOUND_MESSAGE, OUT_OF_SCOPE_MESSAGE, SAFETY_MESSAGE } from "./templates";
+import { isNotFoundAnswer, NOT_FOUND_MESSAGE, OUT_OF_SCOPE_MESSAGE, SAFETY_MESSAGE } from "./templates";
 import type { ApplianceType, RetrievedChunk } from "./types";
 
 export type AskMode = "standard" | "jev";
@@ -161,6 +161,6 @@ export async function askManual(
   metrics.llmMs = gen.llmMs;
   debug.contextChunks = context.length;
   debug.llmInputTokens = gen.inputTokens;
-  const citations = gen.answer.includes(NOT_FOUND_MESSAGE) ? [] : context.map(toCitation);
+  const citations = isNotFoundAnswer(gen.answer) ? [] : context.map(toCitation);
   return finish(gen.answer, citations);
 }

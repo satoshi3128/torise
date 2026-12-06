@@ -1,5 +1,15 @@
 export type ApplianceType = "air_conditioner" | "microwave" | "washing_machine";
 
+/**
+ * 家電の表示名（唯一の定義）。ゲート・LLM に渡す抜粋と UI の両方で使う。
+ * クライアントからも import するので、サーバー専用のモジュールに依存させないこと。
+ */
+export const APPLIANCE_LABEL: Record<ApplianceType, string> = {
+  air_conditioner: "エアコン",
+  microwave: "電子レンジ",
+  washing_machine: "洗濯機",
+};
+
 export type RetrievedChunk = {
   id: string;
   applianceType: ApplianceType;

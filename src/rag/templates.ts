@@ -15,3 +15,11 @@ export const OUT_OF_SCOPE_MESSAGE =
   "申し訳ありません。このチャットボットは Sample Electronics の家電 3 機種（エアコン SAMPLE-AC-2026・電子レンジ SAMPLE-MW-2026・洗濯機 SAMPLE-WM-2026）の取扱説明書に関するご質問にお答えしています。使い方・お手入れ・エラー表示などについてお尋ねください。";
 
 export const NOT_FOUND_MESSAGE = `取扱説明書に該当する記載がありません。お手数ですが、${SUPPORT}へお問い合わせください。`;
+
+/**
+ * 回答全体が「記載なし」か。定型文で始まる回答だけを記載なしとみなす。
+ * 一部の家電にだけ答えがある回答（「エアコン：…。洗濯機には記載がありません」）は記載なしではない。
+ */
+export function isNotFoundAnswer(answer: string): boolean {
+  return answer.trim().startsWith(NOT_FOUND_MESSAGE);
+}
