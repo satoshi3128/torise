@@ -26,7 +26,9 @@ function arg(name: string): string | undefined {
 
 function gateCorrect(c: EvalCase, res: AskManualResponse): boolean {
   const exp = EXPECTED[c.category];
-  const pre = res.debug.preGate?.decision ?? "in_scope"; // フォールバック時は in_scope 扱い
+  // 前段ゲート（Jev）が失敗した回は、キーワード判定で安全案内を返せた場合でも Jev の正解には数えない
+  if (res.debug.fallbacks.some((f) => f.stage === "pre_gate")) return false;
+  const pre = res.debug.preGate?.decision ?? "in_scope";
   if (pre !== exp.pre) return false;
   if (exp.sufficient === undefined) return true;
   return (res.debug.postGate?.sufficient ?? true) === exp.sufficient;
@@ -56,6 +58,7 @@ function summarize(rows: Row[]) {
     notFound: res.filter((r) => r.answer.includes(NOT_FOUND_MESSAGE)).length,
     gateOk: rows.filter((r) => r.gateOk).length,
     fallbacks: res.reduce((s, r) => s + r.debug.fallbacks.length, 0),
+    keywordSafety: res.reduce((s, r) => s + r.debug.fallbacks.filter((f) => f.recovery === "keyword_safety").length, 0),
   };
 }
 
@@ -130,7 +133,7 @@ async function main() {
     `- **LLM 呼び出し**: ${sStd.llmCalls} → ${sJev.llmCalls}（${sStd.llmCalls ? Math.round((1 - sJev.llmCalls / sStd.llmCalls) * 100) : 0}% 削減）`,
     `- **LLM 入力トークン**: ${sStd.inputTokens} → ${sJev.inputTokens}（${sStd.inputTokens ? Math.round((1 - sJev.inputTokens / sStd.inputTokens) * 100) : 0}% 削減）`,
     `- **平均レイテンシ**: ${ms(sStd.avgTotal)} → ${ms(sJev.avgTotal)}`,
-    `- **エラー / フォールバック**: standard ${sStd.errors} 件 / jev ${sJev.errors} 件（ゲートのフォールバック ${sJev.fallbacks} 回）`,
+    `- **エラー / フォールバック**: standard ${sStd.errors} 件 / jev ${sJev.errors} 件（ゲートのフォールバック ${sJev.fallbacks} 回、うちキーワードで安全案内 ${sJev.keywordSafety} 回）`,
     "",
   );
 
