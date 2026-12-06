@@ -49,3 +49,6 @@ next-env.d.ts
 /.open-next/
 /.wrangler/
 cloudflare-env.d.ts
+
+# Claude Code（作業用の worktree やローカル設定）
+/.claude/
