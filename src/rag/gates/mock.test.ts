@@ -64,6 +64,18 @@ describe("detectSafetyEmergency", () => {
     expect(detectSafetyEmergency("ﾋﾞﾘﾋﾞﾘする").labels).toEqual(["感電"]);
   });
 
+  it.each([
+    ["びりびりします", "感電"],
+    ["ばちばち音がして", "火花"],
+    ["ひばなが出た", "火花"],
+    ["コゲ臭いです", "焦げ臭い"],
+    ["炎が見えた", "発火"],
+    ["異臭がする", "異臭"],
+    ["ｹﾑﾘが出ている", "煙"],
+  ])("ひらがな・カタカナの揺れも拾う：%s", (q, label) => {
+    expect(detectSafetyEmergency(q).labels).toContain(label);
+  });
+
   it("危険症状でなければ hit しない", () => {
     expect(detectSafetyEmergency("フィルターの掃除方法は？")).toEqual({ hit: false, labels: [] });
   });

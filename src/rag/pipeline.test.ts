@@ -98,6 +98,17 @@ describe("askManual (jev)", () => {
     expect(deps.generate).toHaveBeenCalled();
   });
 
+  it("前段も後段ゲートも失敗したら、両方を記録して上位チャンクで生成する（安全判定には当たらない質問）", async () => {
+    const deps = makeDeps({ pre: new Error("timeout"), post: new Error("529") });
+    const r = await askManual("フィルターの掃除方法は？", { mode: "jev" }, deps);
+    expect(r.debug.fallbacks.map((f) => [f.stage, f.recovery])).toEqual([
+      ["pre_gate", undefined],
+      ["post_gate", undefined],
+    ]);
+    expect(deps.generate).toHaveBeenCalled();
+    expect(r.debug.contextChunks).toBe(3);
+  });
+
   it("前段ゲートが失敗しても、危険症状のキーワードがあれば LLM を呼ばずに安全案内を返す", async () => {
     const deps = makeDeps({ pre: new Error("timeout") });
     const r = await askManual("電子レンジから火花が出ました", { mode: "jev" }, deps);

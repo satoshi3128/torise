@@ -128,8 +128,9 @@ function ModeMetrics({ mode, outcome, scale }: { mode: AskMode; outcome: Outcome
           )}
           {outcome.data.debug.fallbacks.length > 0 && (
             <p className="rounded-lg bg-amber-50 p-2.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-              ⚠ ゲートが応答しなかったため通常 RAG にフォールバックしました（
-              {outcome.data.debug.fallbacks.map((f) => f.stage).join(", ")}）
+              {outcome.data.debug.fallbacks.some((f) => f.recovery === "keyword_safety")
+                ? "⚠ 前段ゲートが応答しなかったため、キーワード判定で安全案内を返しました"
+                : `⚠ ゲートが応答しなかったため通常 RAG にフォールバックしました（${outcome.data.debug.fallbacks.map((f) => f.stage).join(", ")}）`}
             </p>
           )}
         </>

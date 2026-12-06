@@ -26,7 +26,9 @@ function arg(name: string): string | undefined {
 
 function gateCorrect(c: EvalCase, res: AskManualResponse): boolean {
   const exp = EXPECTED[c.category];
-  const pre = res.debug.preGate?.decision ?? "in_scope"; // フォールバック時は in_scope 扱い
+  // 前段ゲート（Jev）が失敗した回は、キーワード判定で安全案内を返せた場合でも Jev の正解には数えない
+  if (res.debug.fallbacks.some((f) => f.stage === "pre_gate")) return false;
+  const pre = res.debug.preGate?.decision ?? "in_scope";
   if (pre !== exp.pre) return false;
   if (exp.sufficient === undefined) return true;
   return (res.debug.postGate?.sufficient ?? true) === exp.sufficient;
