@@ -48,6 +48,7 @@
    ゲートの役割は高速化なので、待つより早くフォールバックする（前段 → in_scope 扱い、後段 → 全チャンク採用）。
 2. **前段ゲート** = 1 リクエストに 2 つの質問
    - `scope`: choice（`safety_emergency` / `in_scope` / `out_of_scope`）
+   - `appliance`: choice（`air_conditioner` / `microwave` / `washing_machine` / `unspecified`）。最上位が `unspecified` か確率 0.6 未満なら聞き返す（issue #9）。製品名・エラーコードで家電が 1 つに決まる場合はキーワードを優先し、対象外寄り（対象外の確率が低くて対象内に格上げした）の質問では家電を判定しない
    - 安全判定を独立した noul にするかは eval で比較する（choice は最初の選択肢に寄りやすいという注意書きがあるため、選択肢の順序も検証する）
 3. **後段ゲート** = チャンクごとに noul（「このチャンクには質問への答えが書かれている」）を 1 リクエストにまとめて送る
    - `selectedChunkIds` = noul ≥ 0.7 のチャンク、`sufficient` = 1 件以上が選ばれたかどうか

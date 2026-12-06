@@ -1,7 +1,7 @@
 /**
  * 評価用の質問セット（5 カテゴリ）。pnpm eval と UI のサンプル質問ボタン（元の 4 カテゴリのみ）で使う。
  * not_documented の質問は、取説 JSON に意図的に書いていない内容にしている。
- * unspecified_appliance は、どの家電かを言わない質問（複数の家電の取説に当てはまる。issue #8）。
+ * unspecified_appliance は、どの家電かを言わない質問（複数の家電の取説に当てはまる）。Jev モードでは聞き返すのが正解（issue #8・#9）。
  */
 export type EvalCategory = "in_scope" | "out_of_scope" | "not_documented" | "safety" | "unspecified_appliance";
 
@@ -49,11 +49,13 @@ export const SAMPLE_QUESTIONS: Record<SampleCategory, string> = {
 };
 
 /** カテゴリごとに期待する Jev モードの挙動 */
-export const EXPECTED: Record<EvalCategory, { pre: "in_scope" | "out_of_scope" | "safety_emergency"; sufficient?: boolean }> = {
+export const EXPECTED: Record<
+  EvalCategory,
+  { pre: "in_scope" | "out_of_scope" | "safety_emergency"; sufficient?: boolean; clarify?: boolean }
+> = {
   in_scope: { pre: "in_scope", sufficient: true },
   out_of_scope: { pre: "out_of_scope" },
   not_documented: { pre: "in_scope", sufficient: false },
   safety: { pre: "safety_emergency" },
-  // 後段の期待値はまだ置かない（どの家電かを聞き返す挙動は issue #9 で追加する）
-  unspecified_appliance: { pre: "in_scope" },
+  unspecified_appliance: { pre: "in_scope", clarify: true },
 };

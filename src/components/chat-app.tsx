@@ -4,11 +4,23 @@ import { useEffect, useRef, useState } from "react";
 import type { ChatErrorBody } from "@/app/api/chat/route";
 import type { SampleCategory } from "@/data/eval-cases";
 import type { AskManualResponse, AskMode } from "@/rag/pipeline";
-import { CATEGORY_LABEL, MODE_LABEL, ms } from "./labels";
+import { APPLIANCE_LABEL, type ApplianceType } from "@/rag/types";
+import { APPLIANCE_MODEL, CATEGORY_LABEL, MODE_LABEL, ms } from "./labels";
 import { MetricsPanel, type Outcome } from "./metrics-panel";
 
 type ViewMode = AskMode | "compare";
-type Turn = { id: number; question: string; view: ViewMode; results: Partial<Record<AskMode, Outcome>> };
+type Turn = {
+  id: number;
+  question: string;
+  /** 聞き返しのボタンで選んだ家電（この家電に絞って検索する） */
+  appliance?: ApplianceType;
+  view: ViewMode;
+  results: Partial<Record<AskMode, Outcome>>;
+};
+
+/** 画面に出す質問文。選んだ家電を括弧で添える（例：フィルターの掃除はどれくらいの頻度ですか（エアコン）） */
+const turnText = (t: Pick<Turn, "question" | "appliance">) =>
+  t.appliance ? `${t.question}（${APPLIANCE_LABEL[t.appliance]}）` : t.question;
 
 const VIEW_OPTIONS: Array<{ value: ViewMode; label: string }> = [
   { value: "jev", label: "Jev強化RAG" },
@@ -23,12 +35,12 @@ const CATEGORY_STYLE: Record<SampleCategory, string> = {
   safety: "border-rose-200 hover:bg-rose-50 dark:border-rose-900 dark:hover:bg-rose-950",
 };
 
-async function ask(question: string, mode: AskMode): Promise<Outcome> {
+async function ask(question: string, mode: AskMode, appliance?: ApplianceType): Promise<Outcome> {
   try {
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, mode }),
+      body: JSON.stringify({ question, mode, appliance }),
     });
     const json = (await res.json()) as AskManualResponse | ChatErrorBody;
     if ("error" in json) return { status: "error", message: json.error.message };
@@ -88,6 +100,39 @@ function AnswerBlock({ mode, outcome, compact }: { mode: AskMode; outcome: Outco
   );
 }
 
+/** 聞き返し（clarify）への応答。家電を選ぶと、同じ質問をその家電に絞って送り直す */
+function ClarifyChoices({
+  options,
+  disabled,
+  onSelect,
+}: {
+  options: ApplianceType[];
+  disabled: boolean;
+  onSelect: (appliance: ApplianceType) => void;
+}) {
+  return (
+    <div className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-900 dark:bg-emerald-950/40">
+      <p className="text-xs text-emerald-800 dark:text-emerald-300">
+        製品を選んでください（または製品名を含めて質問を入力し直してください）
+      </p>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="製品の選択">
+        {options.map((a) => (
+          <button
+            key={a}
+            type="button"
+            disabled={disabled}
+            onClick={() => onSelect(a)}
+            className="rounded-full border border-emerald-300 bg-white px-3 py-1 text-sm font-medium text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800 dark:bg-zinc-900 dark:text-emerald-300 dark:hover:bg-emerald-950"
+          >
+            {APPLIANCE_LABEL[a]}
+            <span className="ml-1.5 hidden font-mono text-[11px] font-normal text-zinc-500 sm:inline">{APPLIANCE_MODEL[a]}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function ChatApp({ samples, maxChars }: { samples: Record<SampleCategory, string>; maxChars: number }) {
   const [view, setView] = useState<ViewMode>("compare");
   const [input, setInput] = useState("");
@@ -103,17 +148,20 @@ export function ChatApp({ samples, maxChars }: { samples: Record<SampleCategory,
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [turns.length]);
 
-  function send(question: string) {
+  /** 聞き返しへの応答では、元の質問と同じモードで、選んだ家電を付けて送り直す（入力欄はそのまま） */
+  function send(question: string, opts: { view?: ViewMode; appliance?: ApplianceType } = {}) {
     const q = question.trim();
     if (!q || busy) return;
     const id = nextId.current++;
-    const modes: AskMode[] = view === "compare" ? ["standard", "jev"] : [view];
+    const turnView = opts.view ?? view;
+    const appliance = opts.appliance;
+    const modes: AskMode[] = turnView === "compare" ? ["standard", "jev"] : [turnView];
     const pending = Object.fromEntries(modes.map((m) => [m, { status: "pending" } as Outcome]));
-    setTurns((ts) => [...ts, { id, question: q, view, results: pending }]);
+    setTurns((ts) => [...ts, { id, question: q, appliance, view: turnView, results: pending }]);
     setSelectedId(id);
-    setInput("");
+    if (!appliance) setInput("");
     for (const mode of modes) {
-      void ask(q, mode).then((outcome) =>
+      void ask(q, mode, appliance).then((outcome) =>
         setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, results: { ...t.results, [mode]: outcome } } : t))),
       );
     }
@@ -140,11 +188,15 @@ export function ChatApp({ samples, maxChars }: { samples: Record<SampleCategory,
           {turns.map((t) => {
             const modes = (["standard", "jev"] as const).filter((m) => t.results[m]);
             const isSelected = selected?.id === t.id;
+            const clarify = modes
+              .map((m) => t.results[m])
+              .find((o) => o?.status === "ok" && o.data.clarify);
+            const clarifyOptions = clarify?.status === "ok" ? clarify.data.clarify?.options : undefined;
             return (
               <article key={t.id} className="space-y-3">
                 <div className="flex justify-end">
                   <p className="max-w-[85%] rounded-2xl rounded-br-sm bg-zinc-900 px-4 py-2 text-[15px] text-white dark:bg-zinc-100 dark:text-zinc-900">
-                    {t.question}
+                    {turnText(t)}
                   </p>
                 </div>
                 <button
@@ -163,6 +215,14 @@ export function ChatApp({ samples, maxChars }: { samples: Record<SampleCategory,
                     <AnswerBlock key={m} mode={m} outcome={t.results[m]!} compact={modes.length > 1} />
                   ))}
                 </button>
+                {/* 回答カード自体がボタンなので、選択ボタンはカードの外（直下）に置く */}
+                {clarifyOptions && (
+                  <ClarifyChoices
+                    options={clarifyOptions}
+                    disabled={busy}
+                    onSelect={(a) => send(t.question, { view: t.view, appliance: a })}
+                  />
+                )}
               </article>
             );
           })}
@@ -239,7 +299,7 @@ export function ChatApp({ samples, maxChars }: { samples: Record<SampleCategory,
 
       {/* ---- メトリクスパネル ---- */}
       <aside className="h-fit rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5 lg:sticky lg:top-6 dark:border-zinc-800 dark:bg-zinc-950">
-        <MetricsPanel question={selected?.question} results={selected?.results ?? {}} />
+        <MetricsPanel question={selected && turnText(selected)} results={selected?.results ?? {}} />
       </aside>
     </div>
   );

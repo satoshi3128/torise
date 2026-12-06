@@ -17,6 +17,8 @@ export const GATE_CONFIG = {
     outOfScopeMinProbability: 0.7,
     /** safety_emergency の確率がこれ以上なら、最上位の判定でなくても安全案内を優先する（取りこぼしの方が危険） */
     safetyMinProbability: 0.4,
+    /** 対象の家電の判定: 最上位の家電の確率がこれ未満なら「特定できない」として聞き返す（混ざった回答を防ぐため） */
+    applianceMinProbability: 0.6,
   },
   post: {
     /** Jev 後段: チャンクごとの noul（答えが書かれている確率）がこれ以上なら採用する（公式推奨の yes 側しきい値） */
