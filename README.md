@@ -136,3 +136,6 @@ scripts/                 # with-secrets（キーチェーン → 環境変数）
 supabase/setup-torise.sql # 共有 Supabase プロジェクトに torise のスキーマとユーザーを作る SQL
 drizzle/                 # マイグレーション（torise スキーマ）
 ```
+
+## ライセンス
+[MIT License](LICENSE)。取扱説明書のデータ（`src/data/manuals/`）と製品名・メーカー名はすべて架空のものです。
