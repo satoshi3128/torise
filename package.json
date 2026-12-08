@@ -2,6 +2,7 @@
   "name": "torise",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "dev": "tsx scripts/with-secrets.ts -- next dev",
     "build": "next build",
