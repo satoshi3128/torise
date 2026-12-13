@@ -54,6 +54,8 @@ export const DB_AVAILABILITY_CONFIG = {
   retryDelayMs: 300,
   /** DB への接続のタイムアウト。止まっている DB を待ち続けないようにする */
   connectTimeoutMs: 5_000,
+  /** 「継続中」になったときの Discord への通知。一度送ったら、この時間は送らない */
+  alertCooldownMs: 6 * 60 * 60 * 1000,
 } as const;
 
 /**

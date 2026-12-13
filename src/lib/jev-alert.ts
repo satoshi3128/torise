@@ -11,9 +11,8 @@
  * 回数はインスタンス（Workers の isolate）ごとに数える。通知は応答のあとに送り、送れなくても回答には影響しない。
  * Webhook の URL（DISCORD_WEBHOOK_URL）が無ければ、数えるだけで通知しない。
  */
-import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { JEV_ALERT_CONFIG } from "@/config";
-import { getEnv } from "@/env";
+import { sendToDiscord } from "./notify";
 
 /** 人が確認すべき失敗か（残高切れ・API キーの誤り・権限など、待っても直らないもの） */
 export function isAccountSideJevError(e: unknown): boolean {
@@ -69,36 +68,5 @@ export function createJevAlert(options: AlertOptions): JevAlert {
   };
 }
 
-/** Discord の Webhook に送る。Workers では応答のあとも送り終えるまで待つ（waitUntil） */
-function sendToDiscord(message: string): void {
-  let url = "";
-  try {
-    url = getEnv().DISCORD_WEBHOOK_URL;
-  } catch {
-    // 環境変数の読み込みに失敗しても、回答には影響させない
-  }
-  if (!url) {
-    console.warn(`[jev-alert] DISCORD_WEBHOOK_URL が未設定のため通知しません: ${message}`);
-    return;
-  }
-  const sending = fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    // allowed_mentions を空にして、本文に @everyone などが入っても誰もメンションしない
-    body: JSON.stringify({ content: message, allowed_mentions: { parse: [] } }),
-  })
-    .then((res) => {
-      if (!res.ok) console.error(`[jev-alert] Discord への通知に失敗しました（HTTP ${res.status}）`);
-      else console.warn("[jev-alert] Discord に通知しました");
-    })
-    .catch((e: unknown) => console.error("[jev-alert] Discord への通知に失敗しました", e));
-
-  try {
-    getCloudflareContext().ctx.waitUntil(sending);
-  } catch {
-    // Workers のリクエストコンテキスト外（next dev / CLI）。送信はそのまま進む
-  }
-}
-
 /** アプリ全体（このインスタンス）で 1 つ */
-export const jevAlert = createJevAlert({ ...JEV_ALERT_CONFIG, send: sendToDiscord });
+export const jevAlert = createJevAlert({ ...JEV_ALERT_CONFIG, send: (message) => sendToDiscord("jev-alert", message) });

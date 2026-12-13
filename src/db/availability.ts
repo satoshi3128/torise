@@ -9,6 +9,7 @@
  * （共有すると毎回のリクエストに往復が増える。デモの規模なら、各インスタンスが数回の失敗で open になれば十分）。
  */
 import { DB_AVAILABILITY_CONFIG } from "@/config";
+import { createThrottle, sendToDiscord } from "@/lib/notify";
 
 export type DbUnavailableState = "temporary" | "ongoing";
 
@@ -85,6 +86,8 @@ type BreakerOptions = {
   openMs: number;
   /** 接続の失敗（transient）のときに、もう一度試すまでの待ち時間。0 ならリトライしない */
   retryDelayMs: number;
+  /** open に切り替わったとき（「継続中」になったとき）に呼ぶ。例外を投げても判定には影響させない */
+  onOpen?: (cause: unknown) => void;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
 };
@@ -109,6 +112,11 @@ export function createDbBreaker(options: BreakerOptions): DbBreaker {
     consecutiveFailures = kind === "permanent" ? Math.max(consecutiveFailures + 1, options.failureThreshold) : consecutiveFailures + 1;
     if (consecutiveFailures >= options.failureThreshold) {
       openUntil = now() + options.openMs;
+      try {
+        options.onOpen?.(cause);
+      } catch (e) {
+        console.error("[db] onOpen failed", e);
+      }
       return new DbUnavailableError("ongoing", { cause });
     }
     return new DbUnavailableError("temporary", { cause });
@@ -143,5 +151,21 @@ export function createDbBreaker(options: BreakerOptions): DbBreaker {
   };
 }
 
+/** 「継続中」になったときの Discord への通知。open の 60 秒ごとの再試行で何度も送らないよう、間隔を空ける */
+const allowDbAlert = createThrottle(DB_AVAILABILITY_CONFIG.alertCooldownMs);
+
+export function dbAlertMessage(cause: unknown): string {
+  return (
+    `⚠️ torise：DB（Supabase）に接続できない状態が続いています（${describeDbError(cause).slice(0, 200)}）。` +
+    "Supabase のダッシュボードで、プロジェクトが一時停止していないか確認してください。" +
+    "そのあいだ、取扱説明書の検索が必要な質問には「ご利用いただけない」と表示しています。"
+  );
+}
+
 /** アプリ全体（このインスタンス）で 1 つのブレーカー */
-export const dbBreaker = createDbBreaker(DB_AVAILABILITY_CONFIG);
+export const dbBreaker = createDbBreaker({
+  ...DB_AVAILABILITY_CONFIG,
+  onOpen: (cause) => {
+    if (allowDbAlert()) sendToDiscord("db-alert", dbAlertMessage(cause));
+  },
+});
