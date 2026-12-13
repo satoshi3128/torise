@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DecisionGate, PostGateResult, PreGateResult } from "./gates";
+import { DbUnavailableError } from "@/db/availability";
 import { askManual, type PipelineDeps } from "./pipeline";
 import { CLARIFY_MESSAGE, NOT_FOUND_MESSAGE, OUT_OF_SCOPE_MESSAGE, SAFETY_MESSAGE } from "./templates";
 import type { RetrievedChunk } from "./types";
@@ -212,5 +213,29 @@ describe("askManual (jev)", () => {
     const deps = makeDeps({ answer: NOT_FOUND_MESSAGE });
     const r = await askManual("質問", { mode: "jev" }, deps);
     expect(r.citations).toEqual([]);
+  });
+});
+
+describe("askManual (DB が使えないとき)", () => {
+  const dbDown = () => {
+    const deps = makeDeps({});
+    deps.search.mockRejectedValue(new DbUnavailableError("ongoing"));
+    return deps;
+  };
+
+  it("通常 RAG は検索で DbUnavailableError をそのまま投げる（route が表示を出し分ける）", async () => {
+    await expect(askManual("質問", { mode: "standard" }, dbDown())).rejects.toBeInstanceOf(DbUnavailableError);
+  });
+
+  it.each([
+    ["対象外", { decision: "out_of_scope" } as const, OUT_OF_SCOPE_MESSAGE],
+    ["安全緊急", { decision: "safety_emergency" } as const, SAFETY_MESSAGE],
+    ["聞き返し", { appliance: { value: "unspecified", confidence: 0.9 } } as const, CLARIFY_MESSAGE],
+  ])("Jev 強化 RAG は、DB を使わない判定（%s）なら答えられる", async (_label, pre, message) => {
+    const deps = dbDown();
+    deps.gate.evaluatePreGate = vi.fn(async () => ({ decision: "in_scope", confidence: 0.9, reason: "", latencyMs: 5, ...pre }) as PreGateResult);
+    const r = await askManual("質問", { mode: "jev" }, deps);
+    expect(r.answer).toBe(message);
+    expect(deps.search).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,6 @@
 import { cosineDistance, desc, eq, sql } from "drizzle-orm";
 import { RAG_CONFIG } from "@/config";
+import { dbBreaker } from "@/db/availability";
 import { withDb } from "@/db/client";
 import { manualChunks } from "@/db/schema";
 import { embedQuery } from "./llm";
@@ -21,6 +22,8 @@ export async function searchManual(
   topK: number = RAG_CONFIG.topK,
   filter: SearchFilter = {},
 ): Promise<SearchResult> {
+  // DB が使えないと分かっているときは、Embedding を作らない（Gemini の無料枠を使わない）
+  dbBreaker.assertNotOpen();
   const t0 = performance.now();
   const embedding = await embedQuery(question);
   const t1 = performance.now();

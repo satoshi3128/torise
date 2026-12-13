@@ -7,7 +7,18 @@ import { MODE_LABEL, ms, PRE_LABEL } from "./labels";
 export type Outcome =
   | { status: "pending" }
   | { status: "ok"; data: AskManualResponse }
-  | { status: "error"; message: string };
+  /** errorId：問い合わせ用の ID（サーバー側の失敗のときだけ） */
+  | { status: "error"; message: string; errorId?: string };
+
+/** エラーの文言と、問い合わせ用の ID */
+export function ErrorMessage({ message, errorId }: { message: string; errorId?: string }) {
+  return (
+    <div className="space-y-0.5">
+      <p className="text-sm text-rose-600 dark:text-rose-400">{message}</p>
+      {errorId && <p className="font-mono text-[11px] text-zinc-500 select-all">エラーID: {errorId}</p>}
+    </div>
+  );
+}
 
 type Step = {
   label: string;
@@ -98,7 +109,7 @@ function ModeMetrics({ mode, outcome, scale }: { mode: AskMode; outcome: Outcome
       </div>
 
       {outcome.status === "pending" && <p className="animate-pulse text-sm text-zinc-500">処理中…</p>}
-      {outcome.status === "error" && <p className="text-sm text-rose-600 dark:text-rose-400">{outcome.message}</p>}
+      {outcome.status === "error" && <ErrorMessage message={outcome.message} errorId={outcome.errorId} />}
       {outcome.status === "ok" && (
         <>
           <div className="space-y-2">

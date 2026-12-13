@@ -1,7 +1,9 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Client, Pool } from "pg";
+import { DB_AVAILABILITY_CONFIG } from "@/config";
 import { getEnv } from "@/env";
+import { dbBreaker } from "./availability";
 import * as schema from "./schema";
 
 type Db = NodePgDatabase<typeof schema>;
@@ -22,7 +24,12 @@ const globalForDb = globalThis as unknown as { __pool?: Pool; __db?: Db };
 export function getPool(): Pool {
   if (!globalForDb.__pool) {
     const url = getEnv().DATABASE_URL;
-    globalForDb.__pool = new Pool({ connectionString: url, max: 5, ssl: sslFor(url) });
+    globalForDb.__pool = new Pool({
+      connectionString: url,
+      max: 5,
+      ssl: sslFor(url),
+      connectionTimeoutMillis: DB_AVAILABILITY_CONFIG.connectTimeoutMs,
+    });
   }
   return globalForDb.__pool;
 }
@@ -35,17 +42,24 @@ export function getDb(): Db {
 }
 
 /**
- * DB を使う処理はこれ経由で呼ぶ。
+ * アプリから DB を使う処理はこれ経由で呼ぶ（読み取り専用のクエリに限る。接続が切れたときに fn ごと 1 回やり直すため）。
+ * DB が使えないときは DbUnavailableError（一時的／継続中）を投げる（src/db/availability.ts）。
  * Workers ではリクエストをまたいで I/O オブジェクト（ソケット）を共有できないため、リクエストごとに接続して閉じる。
  * 接続先は Hyperdrive バインディング（HYPERDRIVE）があればそれを、無ければ DATABASE_URL を使う。
  */
-export async function withDb<T>(fn: (db: Db) => Promise<T>): Promise<T> {
-  if (!isWorkers) return fn(getDb());
+export function withDb<T>(fn: (db: Db) => Promise<T>): Promise<T> {
+  return dbBreaker.run(() => (isWorkers ? withWorkersClient(fn) : fn(getDb())));
+}
 
+async function withWorkersClient<T>(fn: (db: Db) => Promise<T>): Promise<T> {
   const { env } = getCloudflareContext();
   const hyperdrive = (env as unknown as { HYPERDRIVE?: HyperdriveBinding }).HYPERDRIVE;
   const url = hyperdrive?.connectionString ?? getEnv().DATABASE_URL;
-  const client = new Client({ connectionString: url, ssl: hyperdrive ? false : sslFor(url) });
+  const client = new Client({
+    connectionString: url,
+    ssl: hyperdrive ? false : sslFor(url),
+    connectionTimeoutMillis: DB_AVAILABILITY_CONFIG.connectTimeoutMs,
+  });
   await client.connect();
   try {
     return await fn(drizzle(client, { schema }));
