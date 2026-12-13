@@ -43,6 +43,20 @@ export const EMBEDDING_CONFIG = {
 } as const;
 
 /**
+ * DB が使えないときの判定（src/db/availability.ts）。利用者に「待てば直るのか」を伝えるために使う。
+ * 状態は Workers のインスタンスごとに持つ。
+ */
+export const DB_AVAILABILITY_CONFIG = {
+  /** 連続でこの回数失敗したら「継続中」とみなし、openMs のあいだ DB に問い合わせない */
+  failureThreshold: 3,
+  openMs: 60_000,
+  /** 接続が切れたなど一時的な失敗のとき、1 回だけリトライするまでの待ち時間。LLM はリトライしない */
+  retryDelayMs: 300,
+  /** DB への接続のタイムアウト。止まっている DB を待ち続けないようにする */
+  connectTimeoutMs: 5_000,
+} as const;
+
+/**
  * 公開デモの悪用対策（無料枠の上限（RPM/RPD）を使い切られないようにする）。
  * /api/chat で使う（Phase 3）。
  */

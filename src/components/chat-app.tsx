@@ -6,7 +6,7 @@ import type { SampleCategory } from "@/data/eval-cases";
 import type { AskManualResponse, AskMode } from "@/rag/pipeline";
 import { APPLIANCE_LABEL, type ApplianceType } from "@/rag/types";
 import { APPLIANCE_MODEL, CATEGORY_LABEL, MODE_LABEL, ms } from "./labels";
-import { MetricsPanel, type Outcome } from "./metrics-panel";
+import { ErrorMessage, MetricsPanel, type Outcome } from "./metrics-panel";
 
 type ViewMode = AskMode | "compare";
 type Turn = {
@@ -43,7 +43,7 @@ async function ask(question: string, mode: AskMode, appliance?: ApplianceType): 
       body: JSON.stringify({ question, mode, appliance }),
     });
     const json = (await res.json()) as AskManualResponse | ChatErrorBody;
-    if ("error" in json) return { status: "error", message: json.error.message };
+    if ("error" in json) return { status: "error", message: json.error.message, errorId: json.error.id };
     return { status: "ok", data: json };
   } catch {
     return { status: "error", message: "通信に失敗しました。ネットワークを確認してください。" };
@@ -78,7 +78,7 @@ function AnswerBlock({ mode, outcome, compact }: { mode: AskMode; outcome: Outco
           <div className="h-3 w-1/2 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
         </div>
       )}
-      {outcome.status === "error" && <p className="text-sm text-rose-600 dark:text-rose-400">{outcome.message}</p>}
+      {outcome.status === "error" && <ErrorMessage message={outcome.message} errorId={outcome.errorId} />}
       {outcome.status === "ok" && (
         <>
           <p className={`whitespace-pre-wrap leading-relaxed ${compact ? "text-sm" : "text-[15px]"}`}>{outcome.data.answer}</p>
