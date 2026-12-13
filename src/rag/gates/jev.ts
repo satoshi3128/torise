@@ -6,6 +6,7 @@
  */
 import { choice, noul, TypeSafeClient } from "@typesafe-ai/sdk";
 import { GATE_CONFIG, RAG_CONFIG } from "@/config";
+import { jevAlert, type JevAlert } from "@/lib/jev-alert";
 import { APPLIANCE_LABEL, type ApplianceType, type RetrievedChunk } from "../types";
 import type { DecisionGate, PostGateResult, PreGateDecision, PreGateResult } from "./interface";
 import { detectApplianceByNameOrCode } from "./mock";
@@ -39,15 +40,37 @@ const REQUEST_OPTIONS = { timeout: GATE_CONFIG.timeoutMs, retry: { maxRetries: 0
 export class JevDecisionGate implements DecisionGate {
   readonly name: string;
   private readonly client: TypeSafeClient;
+  private readonly alert: JevAlert;
 
-  /** client はテスト用の差し替え口（通常は渡さない） */
-  constructor(opts: { apiKey: string; model: string; client?: TypeSafeClient }) {
+  /** client と alert はテスト用の差し替え口（通常は渡さない） */
+  constructor(opts: { apiKey: string; model: string; client?: TypeSafeClient; alert?: JevAlert }) {
     if (!opts.client && !opts.apiKey) throw new Error("TYPESAFE_API_KEY が未設定です（pnpm secrets set TYPESAFE_API_KEY）");
     this.client = opts.client ?? new TypeSafeClient({ apiKey: opts.apiKey, defaultModel: opts.model });
+    this.alert = opts.alert ?? jevAlert;
     this.name = `jev:${opts.model}`;
   }
 
-  async evaluatePreGate(question: string): Promise<PreGateResult> {
+  /** 成功・失敗を記録する（失敗が続いたら Discord に通知し、残高と API キーの確認を促す）。エラーはそのまま投げる */
+  private async track<T>(call: Promise<T>): Promise<T> {
+    try {
+      const result = await call;
+      this.alert.recordSuccess();
+      return result;
+    } catch (e) {
+      this.alert.recordFailure(e);
+      throw e;
+    }
+  }
+
+  evaluatePreGate(question: string): Promise<PreGateResult> {
+    return this.track(this.preGate(question));
+  }
+
+  evaluatePostGate(question: string, chunks: RetrievedChunk[]): Promise<PostGateResult> {
+    return this.track(this.postGate(question, chunks));
+  }
+
+  private async preGate(question: string): Promise<PreGateResult> {
     const t = performance.now();
     const res = await this.client.systemOne(
       {
@@ -102,7 +125,7 @@ export class JevDecisionGate implements DecisionGate {
     };
   }
 
-  async evaluatePostGate(question: string, chunks: RetrievedChunk[]): Promise<PostGateResult> {
+  private async postGate(question: string, chunks: RetrievedChunk[]): Promise<PostGateResult> {
     const t = performance.now();
     const scores = await Promise.all(
       chunks.map(async (c) => {

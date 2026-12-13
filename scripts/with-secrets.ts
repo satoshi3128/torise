@@ -11,7 +11,7 @@
  * - 登録されていないキーは警告のみ。--require で指定したキーが無ければ起動しない
  */
 import { spawn } from "node:child_process";
-import { SECRET_KEYS } from "../src/env";
+import { OPTIONAL_SECRET_KEYS, SECRET_KEYS } from "../src/env";
 import { DEFAULT_PROFILE, readSecrets } from "./lib/keychain";
 import { assertNoPlaintextSecrets } from "./lib/plaintext-guard";
 
@@ -43,7 +43,9 @@ function main() {
   const loaded = Object.keys(values);
   const tag = `[with-secrets:${profile}]`;
   if (loaded.length) console.error(`${tag} keychain → env: ${loaded.join(", ")}`);
-  if (missing.length) console.error(`${tag} not set: ${missing.join(", ")}  (pnpm secrets set <KEY>)`);
+  // 無くても動くキー（OPTIONAL_SECRET_KEYS）は、未登録でも知らせない
+  const missingRequired = missing.filter((k) => !(OPTIONAL_SECRET_KEYS as readonly string[]).includes(k));
+  if (missingRequired.length) console.error(`${tag} not set: ${missingRequired.join(", ")}  (pnpm secrets set <KEY>)`);
   if (unavailable.length) console.error(`${tag} keychain unavailable for: ${unavailable.join(", ")}`);
 
   const absent = required.filter((k) => !process.env[k] && !values[k]);

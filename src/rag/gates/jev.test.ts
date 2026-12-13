@@ -1,5 +1,5 @@
 import type { TypeSafeClient } from "@typesafe-ai/sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { JevDecisionGate } from "./jev";
 
 type Probs<K extends string> = Record<K, number>;
@@ -54,5 +54,35 @@ describe("JevDecisionGate.evaluatePreGate（家電の判定）", () => {
     ).evaluatePreGate("美味しいカレーの作り方");
     expect(r.decision).toBe("in_scope");
     expect(r.appliance).toBeUndefined();
+  });
+});
+
+describe("JevDecisionGate（失敗の記録）", () => {
+  const alertSpy = () => ({ recordSuccess: vi.fn(), recordFailure: vi.fn() });
+
+  it("成功したら recordSuccess、失敗したら recordFailure を呼び、エラーはそのまま投げる", async () => {
+    const error = Object.assign(new Error("HTTP 402"), { status: 402 });
+    const systemOne = vi.fn().mockRejectedValueOnce(error);
+    const alert = alertSpy();
+    const gate = new JevDecisionGate({ apiKey: "", model: "jev-test", client: { systemOne } as unknown as TypeSafeClient, alert });
+
+    await expect(gate.evaluatePreGate("質問")).rejects.toBe(error);
+    expect(alert.recordFailure).toHaveBeenCalledWith(error);
+
+    systemOne.mockResolvedValueOnce({
+      model: "jev-test",
+      answers: {
+        scope: { type: "choice", choice: "in_scope", confidence: 0.9, probabilities: inScope },
+        appliance: {
+          type: "choice",
+          choice: "air_conditioner",
+          confidence: 0.9,
+          probabilities: { air_conditioner: 0.9, microwave: 0, washing_machine: 0, unspecified: 0.1 },
+        },
+      },
+      usage: { input_tokens: 1, output_tokens: 1 },
+    });
+    await gate.evaluatePreGate("エアコンの質問");
+    expect(alert.recordSuccess).toHaveBeenCalledTimes(1);
   });
 });
