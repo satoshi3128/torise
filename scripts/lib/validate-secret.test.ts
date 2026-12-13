@@ -19,4 +19,9 @@ describe("validateSecret", () => {
   it("API キーは URL として検査しない", () => {
     expect(validateSecret("GOOGLE_GENERATIVE_AI_API_KEY", "dummy-api-key-for-test")).toBeNull();
   });
+  it("Discord の Webhook URL は形式を検査する", () => {
+    expect(validateSecret("DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/123456789/abc-DEF_ghi")).toBeNull();
+    expect(validateSecret("DISCORD_WEBHOOK_URL", "https://example.com/api/webhooks/123/abc")).not.toBeNull();
+    expect(validateSecret("DISCORD_WEBHOOK_URL", "http://discord.com/api/webhooks/123/abc")).not.toBeNull();
+  });
 });

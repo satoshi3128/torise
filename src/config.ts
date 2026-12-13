@@ -57,6 +57,17 @@ export const DB_AVAILABILITY_CONFIG = {
 } as const;
 
 /**
+ * Jev の失敗が続いたときの Discord への通知（src/lib/jev-alert.ts）。残高と API キーの確認を促す。
+ * 数えるのは 408・429 を除く 4xx だけ。回数は Workers のインスタンスごとに数える。
+ */
+export const JEV_ALERT_CONFIG = {
+  /** ゲートの呼び出し（前段・後段それぞれ 1 回と数える）でこの回数続けて失敗したら通知する */
+  consecutiveFailures: 3,
+  /** 一度通知したら、この時間は通知しない */
+  cooldownMs: 6 * 60 * 60 * 1000,
+} as const;
+
+/**
  * 公開デモの悪用対策（無料枠の上限（RPM/RPD）を使い切られないようにする）。
  * /api/chat で使う（Phase 3）。
  */

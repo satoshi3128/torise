@@ -9,7 +9,13 @@ import { z } from "zod";
  */
 
 /** 機密値。キーチェーンか Cloudflare Secret にだけ置く。.env* ファイルや wrangler.jsonc の vars に書かないこと */
-export const SECRET_KEYS = ["DATABASE_URL", "GOOGLE_GENERATIVE_AI_API_KEY", "TYPESAFE_API_KEY"] as const;
+export const REQUIRED_SECRET_KEYS = ["DATABASE_URL", "GOOGLE_GENERATIVE_AI_API_KEY", "TYPESAFE_API_KEY"] as const;
+/**
+ * 無くても動く機密値。wrangler.jsonc の secrets.required には入れない（未登録でもデプロイ・起動できるように）。
+ * DISCORD_WEBHOOK_URL：Jev の失敗が続いたときの通知先（src/lib/jev-alert.ts）。無ければ通知しない
+ */
+export const OPTIONAL_SECRET_KEYS = ["DISCORD_WEBHOOK_URL"] as const;
+export const SECRET_KEYS = [...REQUIRED_SECRET_KEYS, ...OPTIONAL_SECRET_KEYS] as const;
 export type SecretKey = (typeof SECRET_KEYS)[number];
 
 const EnvSchema = z.object({
@@ -17,6 +23,7 @@ const EnvSchema = z.object({
   DATABASE_URL: z.string().url(),
   GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional().default(""),
   TYPESAFE_API_KEY: z.string().optional().default(""),
+  DISCORD_WEBHOOK_URL: z.string().optional().default(""),
   // ---- public config（wrangler.jsonc の vars / .env.local に書いてよい） ----
   LLM_MODEL: z.string().default("gemini-3.5-flash-lite"),
   EMBEDDING_MODEL: z.string().default("gemini-embedding-2"),

@@ -2,11 +2,12 @@
  * 平文で書かれたシークレットを検出する（docs/secrets.md のチェックリスト「設定と機密の分離」）。
  *   - .env / .env.* / .dev.vars / .dev.vars.*（*.example を除く）に、SECRET_KEYS のキーが値付きで書かれていないか
  *   - wrangler.jsonc の vars（すべての env を含む）に SECRET_KEYS のキーが入っていないか
- *   - wrangler.jsonc の secrets.required に SECRET_KEYS がすべて宣言されているか（ローカルでの注入とデプロイ時の存在確認のため）
+ *   - wrangler.jsonc の secrets.required に REQUIRED_SECRET_KEYS がすべて宣言されているか（ローカルでの注入とデプロイ時の存在確認のため）
+ *     （OPTIONAL_SECRET_KEYS は無くても動くので、宣言しなくてよい）
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { SECRET_KEYS } from "../../src/env";
+import { REQUIRED_SECRET_KEYS, SECRET_KEYS } from "../../src/env";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const ENV_FILE_RE = /^\.(env|dev\.vars)(\..+)?$/;
@@ -64,7 +65,7 @@ function scanWrangler(): Finding[] {
     }
     // secrets.required は env 間で継承されないので、env ごとに宣言されているか確認する
     const declared = new Set(block.secrets?.required ?? []);
-    const undeclared = SECRET_KEYS.filter((k) => !declared.has(k));
+    const undeclared = REQUIRED_SECRET_KEYS.filter((k) => !declared.has(k));
     if (undeclared.length) {
       findings.push({
         file: `wrangler.jsonc [${name}].secrets.required`,
