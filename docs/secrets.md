@@ -17,7 +17,7 @@
 | キー | 必須か | 用途 |
 | :--- | :--- | :--- |
 | `DATABASE_URL`、`GOOGLE_GENERATIVE_AI_API_KEY`、`TYPESAFE_API_KEY` | 必須（`REQUIRED_SECRET_KEYS`） | `wrangler.jsonc` の `secrets.required` に env ごとに宣言する |
-| `DISCORD_WEBHOOK_URL` | 任意（`OPTIONAL_SECRET_KEYS`） | Jev の失敗が続いたときの通知先（[運用ガイド](operations.md) の 8）。未登録なら通知しないだけで、デプロイも起動もできる。`secrets.required` には入れない |
+| `DISCORD_WEBHOOK_URL` | 任意（`OPTIONAL_SECRET_KEYS`） | Jev の失敗が続いたときと、DB が使えなくなったときの通知先（[運用ガイド](operations.md) の 8）。未登録なら通知しないだけで、デプロイも起動もできる。`secrets.required` には入れない |
 
 任意のキーも、平文の検査（`.env*` と `vars` への混入）の対象です。
 公開してよい設定値（モデル名など）は `src/env.ts` の既定値と `wrangler.jsonc` の `vars` に置き、必要なら `.env.local` で上書きします。

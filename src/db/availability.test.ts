@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { classifyDbError, createDbBreaker, DbUnavailableError, describeDbError } from "./availability";
+import { classifyDbError, createDbBreaker, dbAlertMessage, DbUnavailableError, describeDbError } from "./availability";
 
 const err = (message: string, code?: string) => Object.assign(new Error(message), code ? { code } : {});
 
@@ -104,5 +104,47 @@ describe("createDbBreaker", () => {
     const e = err("syntax error", "42601");
     await expect(breaker.run(() => Promise.reject(e))).rejects.toBe(e);
     expect(breaker.snapshot().consecutiveFailures).toBe(0);
+  });
+});
+
+describe("createDbBreaker の onOpen（Discord への通知）", () => {
+  it("「継続中」に切り替わったときだけ呼ぶ。open のあいだの問い合わせでは呼ばない", async () => {
+    let t = 0;
+    const onOpen = vi.fn();
+    const breaker = createDbBreaker({ failureThreshold: 3, openMs: 60_000, retryDelayMs: 0, onOpen, now: () => t });
+    const refused = err("connect ECONNREFUSED", "ECONNREFUSED");
+
+    await stateOf(breaker.run(() => Promise.reject(refused)));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith(refused);
+
+    await stateOf(breaker.run(() => Promise.reject(refused)));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    // 60 秒後の再試行でも失敗すれば、もう一度 open になる（通知の間隔は送る側で空ける）
+    t += 60_000;
+    await stateOf(breaker.run(() => Promise.reject(refused)));
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it("onOpen が例外を投げても、判定はそのまま返す", async () => {
+    const breaker = createDbBreaker({
+      failureThreshold: 3,
+      openMs: 60_000,
+      retryDelayMs: 0,
+      onOpen: () => {
+        throw new Error("notify failed");
+      },
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await stateOf(breaker.run(() => Promise.reject(err("x", "ECONNREFUSED"))))).toBe("ongoing");
+  });
+
+  it("通知の本文には、元のエラーと確認すべきことを入れる", () => {
+    const wrapped = new Error("Failed query: select ...", { cause: err("connect ECONNREFUSED 10.0.0.1:5432", "ECONNREFUSED") });
+    const message = dbAlertMessage(wrapped);
+    expect(message).toContain("ECONNREFUSED: connect ECONNREFUSED 10.0.0.1:5432");
+    expect(message).toContain("一時停止");
+    expect(message).not.toContain("select");
   });
 });
